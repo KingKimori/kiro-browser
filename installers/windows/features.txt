@@ -1,0 +1,16 @@
+Kiro Web Browser v1.0.0
+Pure Rust · Private · Zero Tracking
+
+What you get:
+• Ultra-light native Rust browser shell (no bloated Chromium bundle)
+• Native Split Screen with active-pane highlight & resizable divider
+• Custom Animation Speed (1x, 0.5x, 0.3x, or 0x instant)
+• Theme Studio, OLED Black, accent colors & custom toolbar CSS / GIFs
+• KeePassXC (.kdbx), Keychain & custom CLI password manager autofill
+• Smart CPU / RAM / Battery monitoring with idle tab sleeping
+• Route downloads & magnet: links directly to your preferred app
+• Inverted Scrolling toggle & built-in Settings search
+
+Privacy note:
+All personal browsing data stays strictly in your local user folder (~/.kiro).
+Requires Windows 10 (1809+) or Windows 11 (64-bit) with Edge WebView2 Runtime.

@@ -1,0 +1,13 @@
+# Rust build output
+source/target/
+**/target/
+
+# Local app bundle build artifact (rebuilt in CI)
+Kiro.app/Contents/MacOS/kiro
+
+# macOS clutter
+.DS_Store
+
+# Personal browser data (safety net — lives in ~/.kiro)
+.kiro/
+*.kdbx
