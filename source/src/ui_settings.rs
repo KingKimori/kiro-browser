@@ -9,6 +9,7 @@ pub fn render_settings_html(cfg: &KiroConfig) -> String {
     let ext_path = extensions_dir().display().to_string();
     let anim_scale = if cfg.animation_speed <= 0.0 { 0.0 } else { cfg.animation_speed };
     let anim_body_class = if cfg.animation_speed <= 0.0 { "no-anim" } else { "" };
+    let mac_haptics_display = if cfg!(target_os = "macos") { "block" } else { "none" };
 
     format!(
         r##"<!DOCTYPE html>
@@ -124,7 +125,7 @@ pub fn render_settings_html(cfg: &KiroConfig) -> String {
 <body data-preset="{preset}" class="{anim_body_class}">
   <div class="main">
     <div class="topbar">
-      <div class="topbar-title">{logo} <span>Settings</span> <span style="font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:10px;background:rgba(212,175,55,0.20);color:var(--accent);border:1px solid var(--accent);">v1.0.0</span></div>
+      <div class="topbar-title">{logo} <span>Settings</span> <span style="font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:10px;background:rgba(212,175,55,0.20);color:var(--accent);border:1px solid var(--accent);">v1.1.0</span></div>
       <div class="search-wrap">
         <span class="search-icon">🔍</span>
         <input id="settingsSearch" class="settings-search" type="search" placeholder="Search settings (e.g. cookies, password)…" autocomplete="off" />
@@ -341,6 +342,36 @@ pub fn render_settings_html(cfg: &KiroConfig) -> String {
           <div><strong>Inverted Scrolling</strong><div style="color:var(--muted);font-size:12px;">Reverse mouse wheel and trackpad scroll direction on web pages</div></div>
           <input type="checkbox" id="invertScroll" onchange="save()" />
         </div>
+        <div class="row">
+          <div><strong>Trackpad Gestures</strong><div style="color:var(--muted);font-size:12px;">Two-finger swipe left/right for Back/Forward &amp; pinch to zoom (MacBook, ThinkPad, Linux &amp; Windows trackpads)</div></div>
+          <input type="checkbox" id="trackpadGestures" onchange="save()" />
+        </div>
+        <div class="row">
+          <div><strong>HDR &amp; Wide Color Preference</strong><div style="color:var(--muted);font-size:12px;">Allow compatible displays to render high dynamic range media without dimming</div></div>
+          <input type="checkbox" id="hdrPreferred" onchange="save()" />
+        </div>
+        <div id="macHapticsSection" style="display:{mac_haptics_display};margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);">
+          <div class="row">
+            <div><strong>Trackpad Haptics (macOS)</strong><div style="color:var(--muted);font-size:12px;">Subtle Force Touch ticks while scrolling, zooming to 100%, or navigating back/forward</div></div>
+            <input type="checkbox" id="scrollHapticsEnabled" onchange="save()" />
+          </div>
+          <div class="row">
+            <div><strong>Feel Pattern</strong><div style="color:var(--muted);font-size:12px;">Pick one of Apple's built-in Force Touch sensations</div></div>
+            <select id="scrollHapticsPattern" onchange="save()">
+              <option value="level_change">Firm Notch (Recommended)</option>
+              <option value="alignment">Crisp Tick</option>
+              <option value="generic">Soft Tap</option>
+            </select>
+          </div>
+          <div class="row">
+            <div style="flex:1;">
+              <strong>Scroll Tick Spacing</strong>
+              <div style="color:var(--muted);font-size:12px;">One tick every <span id="scrollHapticsStepVal">48</span> px scrolled</div>
+              <input type="range" id="scrollHapticsStep" min="20" max="200" step="5" value="48" style="width:100%;margin-top:6px;" oninput="document.getElementById('scrollHapticsStepVal').textContent=this.value" onchange="save()" />
+            </div>
+            <button class="btn" onclick="testHaptic()">Test Feel</button>
+          </div>
+        </div>
       </div>
 
       <div class="card" id="card-efficiency">
@@ -376,6 +407,10 @@ pub fn render_settings_html(cfg: &KiroConfig) -> String {
         <div class="row">
           <div><strong>Auto-Sleep Idle Background Tabs</strong><div style="color:var(--muted);font-size:12px;">Frees RAM &amp; stops background timers; tabs reload instantly when clicked</div></div>
           <input type="checkbox" id="autoSleepTabs" onchange="save()" />
+        </div>
+        <div class="row">
+          <div><strong>Smart Adaptive Refresh Rate (ProMotion / VRR)</strong><div style="color:var(--muted);font-size:12px;">Full 120Hz/144Hz+ smoothness while active; pauses idle background animations so your display can drop down to its lowest Hz (e.g. 10Hz on MacBook Pro)</div></div>
+          <input type="checkbox" id="adaptiveRefreshRate" onchange="save()" />
         </div>
         <div class="btn-row">
           <button class="btn" onclick="window.ipc.postMessage(JSON.stringify({{cmd:'sleep_idle_tabs'}}))">💤 Sleep Idle Tabs Now</button>
@@ -488,8 +523,22 @@ pub fn render_settings_html(cfg: &KiroConfig) -> String {
     document.getElementById('showPrivateBtn').checked = cfg.show_private_btn !== false;
     document.getElementById('showHistoryBtn').checked = cfg.show_history_btn !== false;
     document.getElementById('invertScroll').checked = !!cfg.invert_scroll;
+    document.getElementById('trackpadGestures').checked = cfg.trackpad_gestures !== false;
+    document.getElementById('hdrPreferred').checked = cfg.hdr_preferred !== false;
+    const hEn = document.getElementById('scrollHapticsEnabled');
+    if (hEn) hEn.checked = !!cfg.scroll_haptics_enabled;
+    const hPat = document.getElementById('scrollHapticsPattern');
+    if (hPat) hPat.value = cfg.scroll_haptics_pattern || 'level_change';
+    const hStep = document.getElementById('scrollHapticsStep');
+    const hStepVal = document.getElementById('scrollHapticsStepVal');
+    if (hStep) {{
+      const v = Math.min(200, Math.max(20, Number(cfg.scroll_haptics_step || 48)));
+      hStep.value = String(v);
+      if (hStepVal) hStepVal.textContent = String(v);
+    }}
     document.getElementById('efficiencyMode').value = cfg.efficiency_mode || 'auto';
     document.getElementById('autoSleepTabs').checked = cfg.auto_sleep_tabs !== false;
+    document.getElementById('adaptiveRefreshRate').checked = cfg.adaptive_refresh_rate !== false;
     document.getElementById('passwordManager').value = cfg.password_manager || 'keychain';
     document.getElementById('keepassxcDbPath').value = cfg.keepassxc_db_path || '';
     document.getElementById('customPwCmd').value = cfg.custom_pw_cmd || '';
@@ -519,6 +568,10 @@ pub fn render_settings_html(cfg: &KiroConfig) -> String {
     {{ tab: 'advanced', card: 'card-layout', title: 'Animation Speed', sub: '1x default, 0.5x fast, 0.3x ultra fast, 0x instant', keys: 'animation animations speed motion fast instant 0x 0.5x 0.3x 1x' }},
     {{ tab: 'advanced', card: 'card-layout', title: 'Bookmarks Bar & Toolbar Buttons', sub: 'Toggle bookmarks bar, private button, history button', keys: 'bookmarks bar private button history button toolbar show hide' }},
     {{ tab: 'advanced', card: 'card-layout', title: 'Inverted Scrolling', sub: 'Reverse mouse wheel and trackpad scroll direction', keys: 'scroll scrolling invert inverted reverse wheel trackpad natural' }},
+    {{ tab: 'advanced', card: 'card-layout', title: 'Trackpad Gestures', sub: 'Two-finger swipe left/right and pinch to zoom', keys: 'gesture gestures trackpad swipe back forward pinch zoom thinkpad macbook' }},
+    {{ tab: 'advanced', card: 'card-layout', title: 'HDR & Wide Color Preference', sub: 'Allow compatible displays to render high dynamic range media', keys: 'hdr wide color display video brightness dynamic range' }},
+    {{ tab: 'advanced', card: 'card-layout', title: 'Scroll Haptic Feedback (macOS)', sub: 'Force Touch trackpad ticks with pattern and step distance', keys: 'haptic haptics feedback force touch trackpad macos tick vibration' }},
+    {{ tab: 'advanced', card: 'card-efficiency', title: 'Smart Adaptive Refresh Rate (ProMotion / VRR)', sub: '120Hz/144Hz+ active smoothness, pauses idle animations for low Hz', keys: 'refresh rate hz 120hz 144hz 240hz promotion vrr idle fps 10hz battery smooth' }},
     {{ tab: 'advanced', card: 'card-efficiency', title: 'Smart Efficiency & Power', sub: 'CPU, RAM, battery monitoring and idle tab sleeping', keys: 'efficiency power battery cpu ram memory sleep idle tabs eco ultra performance' }},
     {{ tab: 'advanced', card: 'card-theme-studio', title: 'Theme Studio & Custom CSS', sub: 'Fine-tune colors and custom toolbar stylesheet', keys: 'theme studio custom css stylesheet colors accent surface background text userscript extension' }},
     {{ tab: 'advanced', card: 'card-privacy', title: 'Ad & Tracker Shield / Popups', sub: 'Block ads, trackers, popups, strip URL params', keys: 'privacy security adblock ads tracker tracking shield popup popups strip utm fbclid gclid https fingerprint' }},
@@ -731,6 +784,14 @@ pub fn render_settings_html(cfg: &KiroConfig) -> String {
     cfg.show_private_btn = document.getElementById('showPrivateBtn').checked;
     cfg.show_history_btn = document.getElementById('showHistoryBtn').checked;
     cfg.invert_scroll = document.getElementById('invertScroll').checked;
+    cfg.trackpad_gestures = document.getElementById('trackpadGestures').checked;
+    cfg.hdr_preferred = document.getElementById('hdrPreferred').checked;
+    const hEn = document.getElementById('scrollHapticsEnabled');
+    if (hEn) cfg.scroll_haptics_enabled = hEn.checked;
+    const hPat = document.getElementById('scrollHapticsPattern');
+    if (hPat) cfg.scroll_haptics_pattern = hPat.value;
+    const hStep = document.getElementById('scrollHapticsStep');
+    if (hStep) cfg.scroll_haptics_step = parseInt(hStep.value, 10) || 48;
     window.ipc.postMessage(JSON.stringify({{ cmd: 'apply_layout', config: cfg }}));
   }}
 
@@ -833,8 +894,17 @@ pub fn render_settings_html(cfg: &KiroConfig) -> String {
     cfg.download_mode = document.getElementById('downloadMode').value;
     cfg.download_program = document.getElementById('downloadProgram').value.trim();
     cfg.invert_scroll = document.getElementById('invertScroll').checked;
+    cfg.trackpad_gestures = document.getElementById('trackpadGestures').checked;
+    cfg.hdr_preferred = document.getElementById('hdrPreferred').checked;
+    const hEn = document.getElementById('scrollHapticsEnabled');
+    if (hEn) cfg.scroll_haptics_enabled = hEn.checked;
+    const hPat = document.getElementById('scrollHapticsPattern');
+    if (hPat) cfg.scroll_haptics_pattern = hPat.value;
+    const hStep = document.getElementById('scrollHapticsStep');
+    if (hStep) cfg.scroll_haptics_step = parseInt(hStep.value, 10) || 48;
     cfg.efficiency_mode = document.getElementById('efficiencyMode').value;
     cfg.auto_sleep_tabs = document.getElementById('autoSleepTabs').checked;
+    cfg.adaptive_refresh_rate = document.getElementById('adaptiveRefreshRate').checked;
     cfg.password_manager = document.getElementById('passwordManager').value;
     cfg.keepassxc_db_path = document.getElementById('keepassxcDbPath').value.trim();
     cfg.custom_pw_cmd = document.getElementById('customPwCmd').value.trim();
@@ -895,6 +965,13 @@ pub fn render_settings_html(cfg: &KiroConfig) -> String {
     window.ipc.postMessage(JSON.stringify({{ cmd: 'test_downloader' }}));
   }}
 
+  function testHaptic() {{
+    save();
+    const patEl = document.getElementById('scrollHapticsPattern');
+    const pat = patEl ? patEl.value : 'level_change';
+    window.ipc.postMessage(JSON.stringify({{ cmd: 'test_haptic', url: pat }}));
+  }}
+
   window.onPrivacyResult = function(msg) {{
     const el = document.getElementById('privacyStatus');
     if (el) el.textContent = msg;
@@ -944,6 +1021,7 @@ pub fn render_settings_html(cfg: &KiroConfig) -> String {
         preset = cfg.theme.preset,
         anim_scale = anim_scale,
         anim_body_class = anim_body_class,
+        mac_haptics_display = mac_haptics_display,
         logo = KIRO_LOGO_SVG,
         search_options = SEARCH_TIERS_OPTIONS,
         ext_path = ext_path,

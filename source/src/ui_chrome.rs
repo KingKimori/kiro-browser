@@ -1114,6 +1114,16 @@ pub fn render_chrome_html(cfg: &KiroConfig) -> String {
       if (state.tabs.length > 1 && tab.id !== state.activeId) {{
         addMenuItem(menu, '🪟 Split with Active Tab', () => {{ closeOverlays(); send('split_with_tab', {{ id: tab.id }}); }});
       }}
+      if (state.otherWindows && state.otherWindows.length > 0) {{
+        state.otherWindows.forEach((w) => {{
+          const label = '⇥ Move to Window #' + w.id + ' (' + (w.title || 'Kiro') + ')';
+          addMenuItem(menu, label, () => {{
+            closeOverlays();
+            send('move_tab_to_window', {{ id: tab.id, url: String(w.id) }});
+          }});
+        }});
+        addMenuSep(menu);
+      }}
       if (state.tabs.length > 1) {{
         addMenuItem(menu, '↗ Move Tab to New Window', () => {{ closeOverlays(); send('detach_tab', {{ id: tab.id }}); }});
         addMenuSep(menu);
@@ -1285,8 +1295,14 @@ pub fn render_chrome_html(cfg: &KiroConfig) -> String {
 
   let knownTabIds = new Set();
 
+  window.updateOtherWindows = function(list) {{
+    state.otherWindows = Array.isArray(list) ? list : [];
+  }};
+
   window.updateChromeState = function(next) {{
+    const prevOthers = state.otherWindows || [];
     state = next;
+    if (!Array.isArray(state.otherWindows)) state.otherWindows = prevOthers;
     const animSpd = next.animationSpeed !== undefined ? Number(next.animationSpeed) : 1;
     const animVal = isNaN(animSpd) ? 1 : (animSpd <= 0 ? 0 : animSpd);
     document.documentElement.style.setProperty('--anim-scale', String(animVal));

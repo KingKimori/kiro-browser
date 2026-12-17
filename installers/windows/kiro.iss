@@ -1,6 +1,6 @@
-; Kiro Web Browser v1.0.0 — Windows Graphical Installer (Inno Setup)
+; Kiro Web Browser v1.1.0 — Universal Windows Graphical Installer (x64 + ARM64)
 #define MyAppName "Kiro Web Browser"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.1.0"
 #define MyAppPublisher "Kiro"
 #define MyAppExeName "kiro.exe"
 
@@ -20,7 +20,7 @@ SolidCompression=yes
 WizardStyle=modern
 DisableDirPage=no
 DisableWelcomePage=no
-ArchitecturesAllowed=x64compatible
+ArchitecturesAllowed=x64compatible arm64
 ArchitecturesInstallIn64BitMode=x64compatible
 InfoBeforeFile=..\..\installers\windows\features.txt
 
@@ -31,7 +31,8 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription: "Additional icons:"; Flags: unchecked
 
 [Files]
-Source: "..\..\source\target\x86_64-pc-windows-msvc\release\kiro.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\source\target\x86_64-pc-windows-msvc\release\kiro.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: not IsArm64
+Source: "..\..\source\target\aarch64-pc-windows-msvc\release\kiro.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: IsArm64
 Source: "kiro.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]

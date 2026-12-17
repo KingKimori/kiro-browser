@@ -129,6 +129,15 @@ fn default_pw_manager() -> String {
 fn default_efficiency_mode() -> String {
     "auto".to_string()
 }
+fn default_haptics_pattern() -> String {
+    "alignment".to_string()
+}
+fn default_haptics_step() -> u32 {
+    48
+}
+fn default_haptics_strength() -> u8 {
+    3
+}
 fn default_pinned_sites() -> Vec<PinnedSite> {
     vec![
         PinnedSite {
@@ -212,6 +221,20 @@ pub struct KiroConfig {
     pub strip_trackers: bool,
     #[serde(default = "default_true")]
     pub block_popups: bool,
+    #[serde(default = "default_true")]
+    pub trackpad_gestures: bool,
+    #[serde(default)]
+    pub scroll_haptics_enabled: bool,
+    #[serde(default = "default_haptics_pattern")]
+    pub scroll_haptics_pattern: String,
+    #[serde(default = "default_haptics_step")]
+    pub scroll_haptics_step: u32,
+    #[serde(default = "default_haptics_strength")]
+    pub scroll_haptics_strength: u8,
+    #[serde(default = "default_true")]
+    pub hdr_preferred: bool,
+    #[serde(default = "default_true")]
+    pub adaptive_refresh_rate: bool,
 }
 
 impl Default for KiroConfig {
@@ -270,6 +293,13 @@ impl Default for KiroConfig {
             auto_sleep_tabs: true,
             strip_trackers: true,
             block_popups: true,
+            trackpad_gestures: true,
+            scroll_haptics_enabled: false,
+            scroll_haptics_pattern: "alignment".to_string(),
+            scroll_haptics_step: 48,
+            scroll_haptics_strength: 3,
+            hdr_preferred: true,
+            adaptive_refresh_rate: true,
         }
     }
 }

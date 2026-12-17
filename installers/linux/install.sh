@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Kiro Web Browser v1.0.0 — One-Click Linux Installer
+# Kiro Web Browser v1.1.0 — Universal Linux Installer (x86_64 + ARM64)
 # Supports: Arch / CachyOS / Manjaro (pacman), Debian / Ubuntu (apt), Fedora (dnf)
 
-VERSION="1.0.0"
+VERSION="1.1.0"
 APP_NAME="Kiro Web Browser"
 INSTALL_DIR="${HOME}/.local/bin"
 DESKTOP_DIR="${HOME}/.local/share/applications"
@@ -38,14 +38,22 @@ else
 fi
 
 echo "Detected system: ${DISTRO}"
-echo "Install location: ${INSTALL_DIR}/kiro"
+echo ""
+echo "Where would you like to install ${APP_NAME}?"
+echo "  1) Default — ${INSTALL_DIR}/kiro (recommended internal SSD location)"
+echo "  2) Custom  — choose your own folder or drive"
 echo ""
 
-# 2. Optional custom install directory
-read -r -p "Press Enter to install to ${INSTALL_DIR} (or type a custom path): " CUSTOM_DIR || true
-if [ -n "${CUSTOM_DIR:-}" ]; then
-  INSTALL_DIR="${CUSTOM_DIR/#\~/$HOME}"
+# 2. Default vs Custom install location
+read -r -p "Choose [1/2] (Enter for Default): " INSTALL_CHOICE || true
+if [ "${INSTALL_CHOICE:-1}" = "2" ]; then
+  read -r -p "Enter custom install directory: " CUSTOM_DIR || true
+  if [ -n "${CUSTOM_DIR:-}" ]; then
+    INSTALL_DIR="${CUSTOM_DIR/#\~/$HOME}"
+  fi
 fi
+echo "Installing to: ${INSTALL_DIR}/kiro"
+echo ""
 
 # 3. Install required WebKitGTK 4.1 runtime dependencies
 echo "Installing required WebKitGTK runtime dependencies..."
@@ -66,12 +74,29 @@ case "${PKG_MGR}" in
     ;;
 esac
 
-# 4. Install Kiro binary and matching app icon
+# 4. Detect CPU architecture & install matching Kiro binary and icon
+ARCH="$(uname -m)"
+case "${ARCH}" in
+  aarch64|arm64)
+    BIN_NAME="kiro-linux-arm64"
+    ARCH_LABEL="ARM64 (aarch64)"
+    ;;
+  x86_64|amd64)
+    BIN_NAME="kiro-linux-x64"
+    ARCH_LABEL="x86_64 (64-bit)"
+    ;;
+  *)
+    echo "Unsupported CPU architecture: ${ARCH} (Kiro supports x86_64 and ARM64)."
+    exit 1
+    ;;
+esac
+echo "Detected CPU architecture: ${ARCH_LABEL}"
+
 mkdir -p "${INSTALL_DIR}" "${DESKTOP_DIR}" "${ICON_DIR}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-if [ -f "${SCRIPT_DIR}/kiro-linux-x64" ]; then
-  cp "${SCRIPT_DIR}/kiro-linux-x64" "${INSTALL_DIR}/kiro"
+if [ -f "${SCRIPT_DIR}/${BIN_NAME}" ]; then
+  cp "${SCRIPT_DIR}/${BIN_NAME}" "${INSTALL_DIR}/kiro"
   if [ -f "${SCRIPT_DIR}/kiro.png" ]; then
     cp "${SCRIPT_DIR}/kiro.png" "${ICON_DIR}/kiro-browser.png"
   fi
@@ -83,11 +108,11 @@ elif [ -f "${SCRIPT_DIR}/kiro" ]; then
 else
   TMP_DIR="$(mktemp -d)"
   trap 'rm -rf "${TMP_DIR}"' EXIT
-  URL="https://github.com/${REPO}/releases/latest/download/kiro-linux-x64.tar.gz"
+  URL="https://github.com/${REPO}/releases/latest/download/Kiro-Web-Browser-v${VERSION}-Linux.tar.gz"
   echo "Downloading ${URL} ..."
   curl -fL "${URL}" -o "${TMP_DIR}/kiro.tar.gz"
   tar -xzf "${TMP_DIR}/kiro.tar.gz" -C "${TMP_DIR}"
-  cp "${TMP_DIR}/kiro-linux-x64" "${INSTALL_DIR}/kiro"
+  cp "${TMP_DIR}/${BIN_NAME}" "${INSTALL_DIR}/kiro"
   if [ -f "${TMP_DIR}/kiro.png" ]; then
     cp "${TMP_DIR}/kiro.png" "${ICON_DIR}/kiro-browser.png"
   fi

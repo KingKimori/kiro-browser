@@ -86,6 +86,70 @@ fn raise_chrome_webview(wv: &WebView) {
 
 #[cfg(not(target_os = "macos"))]
 fn raise_chrome_webview(_wv: &WebView) {}
+
+#[cfg(target_os = "macos")]
+fn set_macos_swipe_gestures(wv: &WebView, enabled: bool) {
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    use wry::WebViewExtMacOS;
+    let wk = wv.webview();
+    unsafe {
+        let view: *const AnyObject = (&*wk as *const _) as *const AnyObject;
+        let has_sel: bool = msg_send![view, respondsToSelector: objc2::sel!(setAllowsBackForwardNavigationGestures:)];
+        if has_sel {
+            let _: () = msg_send![view, setAllowsBackForwardNavigationGestures: enabled];
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn set_macos_swipe_gestures(_wv: &WebView, _enabled: bool) {}
+
+#[cfg(target_os = "macos")]
+fn trigger_macos_haptic(pattern: &str) -> Result<&'static str, &'static str> {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, AnyObject};
+    let (pat_code, label): (isize, &'static str) = match pattern {
+        "generic" => (0, "Generic (Soft Tap)"),
+        "level_change" => (2, "Level Change (Firm Notch)"),
+        _ => (1, "Alignment (Crisp Tick)"),
+    };
+    unsafe {
+        let Some(cls) = AnyClass::get("NSHapticFeedbackManager") else {
+            return Err("NSHapticFeedbackManager class unavailable");
+        };
+        let performer: *mut AnyObject = msg_send![cls, defaultPerformer];
+        if performer.is_null() {
+            return Err("Haptic performer returned null");
+        }
+        let has_sel: bool = msg_send![performer, respondsToSelector: objc2::sel!(performFeedbackPattern:performanceTime:)];
+        if !has_sel {
+            return Err("performFeedbackPattern selector unavailable");
+        }
+        // NSHapticFeedbackPerformanceTimeDefault = 0 (Apple's recommended immediate Force Touch timing)
+        let _: () = msg_send![performer, performFeedbackPattern: pat_code, performanceTime: 0usize];
+        Ok(label)
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn trigger_macos_haptic(_pattern: &str) -> Result<&'static str, &'static str> {
+    Err("Scroll haptics are macOS-only")
+}
+
+fn fire_haptic_burst(proxy: &EventLoopProxy<UserEvent>, base_pattern: &str, _strength: u8, is_test: bool) {
+    if !is_test {
+        let _ = trigger_macos_haptic(base_pattern);
+    } else {
+        // Delay 120ms so the physical trackpad click finishes before the single preview tick
+        let pat = base_pattern.to_string();
+        let proxy_bg = proxy.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(120));
+            let _ = proxy_bg.send_event(UserEvent::HapticPulse(pat));
+        });
+    }
+}
 #[cfg(target_os = "macos")]
 const KIRO_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15 Kiro/1.0";
 #[cfg(target_os = "windows")]
@@ -123,6 +187,7 @@ struct TabInfo {
 }
 
 struct BrowserWindow {
+    win_num: u64,
     window: Window,
     chrome_webview: WebView,
     split_divider: WebView,
@@ -136,6 +201,10 @@ struct BrowserWindow {
     split_tab_id: Option<u64>,
     split_right_focused: bool,
     split_ratio: f64,
+    split_anim_from: f64,
+    split_anim_to: f64,
+    split_anim_start: Option<std::time::Instant>,
+    split_anim_dur_ms: f64,
     split_dragging: bool,
     zoom_pct: i32,
 }
@@ -151,6 +220,8 @@ enum UserEvent {
     DownloadPrompt(WindowId, String, String),
     DownloadUpdated(WindowId),
     EfficiencyTick,
+    HapticPulse(String),
+    SplitAnimTick(WindowId),
 }
 
 fn filename_from_url_or_path(url: &str, dest: Option<&Path>) -> String {
@@ -426,6 +497,44 @@ fn align_split_tab_order(bw: &mut BrowserWindow) {
     }
 }
 
+fn start_split_anim(
+    bw: &mut BrowserWindow,
+    wid: WindowId,
+    from_ratio: f64,
+    to_ratio: f64,
+    anim_speed: f64,
+    proxy: &EventLoopProxy<UserEvent>,
+) {
+    let from = from_ratio.clamp(0.2, 0.8);
+    let to = to_ratio.clamp(0.2, 0.8);
+    if anim_speed <= 0.0 || (from - to).abs() < 0.005 {
+        bw.split_ratio = to;
+        bw.split_anim_start = None;
+        return;
+    }
+    let dur_ms = (260.0 * anim_speed).clamp(80.0, 900.0);
+    bw.split_ratio = from;
+    bw.split_anim_from = from;
+    bw.split_anim_to = to;
+    bw.split_anim_start = Some(std::time::Instant::now());
+    bw.split_anim_dur_ms = dur_ms;
+    let proxy_bg = proxy.clone();
+    std::thread::spawn(move || {
+        let start = std::time::Instant::now();
+        let total = std::time::Duration::from_secs_f64(dur_ms / 1000.0);
+        let step = std::time::Duration::from_millis(8); // ~120fps for ProMotion displays
+        loop {
+            if proxy_bg.send_event(UserEvent::SplitAnimTick(wid)).is_err() {
+                break;
+            }
+            if start.elapsed() >= total {
+                break;
+            }
+            std::thread::sleep(step);
+        }
+    });
+}
+
 fn apply_window_bounds(bw: &BrowserWindow, cfg: &KiroConfig) {
     let chr_r = if bw.chrome_overlay {
         Rect {
@@ -547,10 +656,77 @@ fn create_tab_webview(
     let (privacy_js, c_rect) = {
         let guard = cfg.lock().unwrap();
         let mut js = build_privacy_script(&guard, userscripts);
-        js.push_str(&format!("window.__kiroInvertScroll={};", guard.invert_scroll));
+        js.push_str(&format!(
+            "window.__kiroInvertScroll={};window.__kiroTrackpadGestures={};window.__kiroUseNativeSwipe={};window.__kiroScrollHaptics={};window.__kiroScrollHapticsStep={};window.__kiroHdrPreferred={};window.__kiroAdaptiveRefresh={};",
+            guard.invert_scroll,
+            guard.trackpad_gestures,
+            cfg!(target_os = "macos"),
+            cfg!(target_os = "macos") && guard.scroll_haptics_enabled,
+            guard.scroll_haptics_step.clamp(20, 200),
+            guard.hdr_preferred,
+            guard.adaptive_refresh_rate
+        ));
+        js.push_str(r##"
+(function(){
+  // Smart Adaptive Refresh Rate (ProMotion / VRR idle animation pausing)
+  window.__kiroSetAdaptiveRefresh=function(v){
+    window.__kiroAdaptiveRefresh=!!v;
+    if(!v&&document.documentElement)document.documentElement.classList.remove('__kiro-idle');
+  };
+  if(!location.protocol.startsWith('kiro')){
+    var __kiroIdleTimer=null;
+    var __kiroIdleStyle=null;
+    function ensureIdleStyle(){
+      if(__kiroIdleStyle||!document.head)return;
+      __kiroIdleStyle=document.createElement('style');
+      __kiroIdleStyle.id='__kiro-adaptive-hz';
+      __kiroIdleStyle.textContent='html.__kiro-idle *,html.__kiro-idle *::before,html.__kiro-idle *::after{animation-play-state:paused!important;}html.__kiro-idle video,html.__kiro-idle [role="progressbar"]{animation-play-state:running!important;}';
+      document.head.appendChild(__kiroIdleStyle);
+    }
+    function wakeDisplay(){
+      if(document.documentElement)document.documentElement.classList.remove('__kiro-idle');
+      clearTimeout(__kiroIdleTimer);
+      if(!window.__kiroAdaptiveRefresh)return;
+      __kiroIdleTimer=setTimeout(function(){
+        if(!window.__kiroAdaptiveRefresh||!document.documentElement)return;
+        ensureIdleStyle();
+        // Don't pause when media is actively playing
+        var vids=document.querySelectorAll('video');
+        for(var i=0;i<vids.length;i++){if(!vids[i].paused&&!vids[i].ended)return;}
+        document.documentElement.classList.add('__kiro-idle');
+      },4500);
+    }
+    ['pointermove','pointerdown','wheel','keydown','touchstart','scroll'].forEach(function(ev){
+      window.addEventListener(ev,wakeDisplay,{capture:true,passive:true});
+    });
+    document.addEventListener('visibilitychange',function(){
+      if(document.hidden&&window.__kiroAdaptiveRefresh&&document.documentElement){
+        ensureIdleStyle();
+        document.documentElement.classList.add('__kiro-idle');
+      }else{wakeDisplay();}
+    },{passive:true});
+    wakeDisplay();
+  }
+})();
+"##);
         js.push_str(r##"
 (function(){
   window.__kiroSetInvertScroll=function(v){window.__kiroInvertScroll=!!v;};
+  window.__kiroSetTrackpadGestures=function(v){window.__kiroTrackpadGestures=!!v;};
+  window.__kiroSetScrollHaptics=function(en,step){window.__kiroScrollHaptics=!!en;if(typeof step==='number')window.__kiroScrollHapticsStep=Math.max(20,Math.min(200,step));};
+  window.__kiroApplyHdr=function(v){
+    window.__kiroHdrPreferred=!!v;
+    try{
+      if(document.documentElement){
+        document.documentElement.style.setProperty('dynamic-range-limit',v?'high':'standard');
+      }
+    }catch(e){}
+  };
+  if(document.readyState==='loading'){
+    document.addEventListener('DOMContentLoaded',function(){window.__kiroApplyHdr(window.__kiroHdrPreferred);},{once:true});
+  }else{
+    window.__kiroApplyHdr(window.__kiroHdrPreferred);
+  }
   function findScrollTarget(el){
     var cur=el;
     while(cur&&cur!==document.body&&cur!==document.documentElement){
@@ -565,11 +741,184 @@ fn create_tab_webview(
     }
     return null;
   }
+  function canScrollHoriz(el,dir){
+    var cur=el;
+    while(cur&&cur!==document.body&&cur!==document.documentElement){
+      if(cur.nodeType===1){
+        var cs=window.getComputedStyle(cur);
+        var ox=cs.overflowX;
+        if((ox==='auto'||ox==='scroll'||ox==='overlay')&&cur.scrollWidth>cur.clientWidth+2){
+          if(dir>0&&cur.scrollLeft+cur.clientWidth<cur.scrollWidth-2)return true;
+          if(dir<0&&cur.scrollLeft>2)return true;
+        }
+      }
+      cur=cur.parentNode;
+    }
+    return false;
+  }
+  var __kiroSwipeAccum=0, __kiroSwipeTimer=null, __kiroSwipeLock=0, __kiroSwipeBadge=null;
+  var __kiroHapticAccum=0, __kiroLastHaptic=0;
+  var __kiroZoomScale=1.0, __kiroZoomRaf=0, __kiroZoomSyncTimer=null;
+  var __kiroDefaultZoom=1.0, __kiroDetentActive=true, __kiroDetentAccum=0, __kiroDetentDir=0, __kiroDetentCooldown=0;
+  var __kiroZoomBadge=null, __kiroZoomBadgeTimer=null;
+  function showZoomBadge(pct,snapped){
+    if(!document.body)return;
+    if(!__kiroZoomBadge){
+      __kiroZoomBadge=document.createElement('div');
+      __kiroZoomBadge.id='__kiro-zoom-badge';
+      __kiroZoomBadge.style.cssText='position:fixed;top:18px;left:50%;transform:translateX(-50%) translateY(-6px) scale(0.9);z-index:2147483647;padding:7px 14px;border-radius:999px;background:rgba(24,24,30,0.88);border:1px solid rgba(255,255,255,0.24);color:#fff;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;font-size:13px;font-weight:600;letter-spacing:0.01em;pointer-events:none;box-shadow:0 12px 28px rgba(0,0,0,0.42);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);opacity:0;transition:opacity 0.16s cubic-bezier(0.22,1,0.36,1),transform 0.22s cubic-bezier(0.22,1,0.36,1),border-color 0.18s;';
+      document.body.appendChild(__kiroZoomBadge);
+    }
+    __kiroZoomBadge.textContent=snapped?(pct+'% • Default'):(pct+'%');
+    __kiroZoomBadge.style.borderColor=snapped?'rgba(212,175,55,0.85)':'rgba(255,255,255,0.24)';
+    __kiroZoomBadge.style.opacity='1';
+    __kiroZoomBadge.style.transform=snapped?'translateX(-50%) translateY(0) scale(1.06)':'translateX(-50%) translateY(0) scale(1)';
+    clearTimeout(__kiroZoomBadgeTimer);
+    __kiroZoomBadgeTimer=setTimeout(function(){
+      if(__kiroZoomBadge){
+        __kiroZoomBadge.style.opacity='0';
+        __kiroZoomBadge.style.transform='translateX(-50%) translateY(-6px) scale(0.9)';
+      }
+    },680);
+  }
+  window.__kiroSetZoomScale=function(pct){
+    var s=Math.max(0.5,Math.min(3.0,(Number(pct)||100)/100));
+    var isDefault=Math.abs(s-__kiroDefaultZoom)<0.005;
+    __kiroZoomScale=isDefault?__kiroDefaultZoom:s;
+    __kiroDetentActive=isDefault;
+    __kiroDetentAccum=0;
+    __kiroDetentDir=0;
+    document.documentElement.style.transition='zoom 0.18s cubic-bezier(0.22,1,0.36,1)';
+    document.documentElement.style.zoom=String(__kiroZoomScale);
+    showZoomBadge(Math.round(__kiroZoomScale*100),isDefault);
+    setTimeout(function(){if(document.documentElement)document.documentElement.style.transition='';},200);
+  };
+  function scheduleZoomApply(snapped){
+    if(__kiroZoomRaf)return;
+    __kiroZoomRaf=requestAnimationFrame(function(){
+      __kiroZoomRaf=0;
+      document.documentElement.style.transition=snapped?'zoom 0.12s cubic-bezier(0.22,1,0.36,1)':'';
+      document.documentElement.style.zoom=String(__kiroZoomScale);
+    });
+    showZoomBadge(Math.round(__kiroZoomScale*100),!!snapped);
+    clearTimeout(__kiroZoomSyncTimer);
+    __kiroZoomSyncTimer=setTimeout(function(){
+      try{if(window.ipc)window.ipc.postMessage(JSON.stringify({cmd:'set_zoom_label',id:Math.round(__kiroZoomScale*100)}));}catch(err){}
+    },80);
+  }
+  function showSwipeBadge(dir){
+    if(!document.body)return;
+    if(!__kiroSwipeBadge){
+      __kiroSwipeBadge=document.createElement('div');
+      __kiroSwipeBadge.id='__kiro-swipe-badge';
+      __kiroSwipeBadge.style.cssText='position:fixed;top:50%;transform:translateY(-50%) scale(0.85);z-index:2147483647;width:46px;height:46px;border-radius:50%;background:rgba(24,24,30,0.88);border:1px solid rgba(255,255,255,0.28);color:#fff;font-size:20px;display:flex;align-items:center;justify-content:center;pointer-events:none;box-shadow:0 12px 28px rgba(0,0,0,0.48);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);opacity:0;transition:opacity 0.16s cubic-bezier(0.22,1,0.36,1),transform 0.18s cubic-bezier(0.22,1,0.36,1);';
+      document.body.appendChild(__kiroSwipeBadge);
+    }
+    __kiroSwipeBadge.textContent=dir==='back'?'\u2190':'\u2192';
+    __kiroSwipeBadge.style.left=dir==='back'?'16px':'auto';
+    __kiroSwipeBadge.style.right=dir==='forward'?'16px':'auto';
+    __kiroSwipeBadge.style.opacity='1';
+    __kiroSwipeBadge.style.transform='translateY(-50%) scale(1)';
+    clearTimeout(__kiroSwipeBadge._t);
+    __kiroSwipeBadge._t=setTimeout(function(){
+      if(__kiroSwipeBadge){
+        __kiroSwipeBadge.style.opacity='0';
+        __kiroSwipeBadge.style.transform='translateY(-50%) scale(0.85)';
+      }
+    },260);
+  }
   window.addEventListener('wheel',function(e){
-    if(!window.__kiroInvertScroll||e.ctrlKey||e.metaKey||e.defaultPrevented)return;
     var dx=e.deltaX, dy=e.deltaY;
     if(e.deltaMode===1){dx*=16;dy*=16;}
     else if(e.deltaMode===2){dx*=window.innerWidth;dy*=window.innerHeight;}
+    // Magnetic detent pinch-to-zoom: snaps smoothly into default (100%), holds with tension, releases cleanly past threshold
+    if(window.__kiroTrackpadGestures&&e.ctrlKey&&!location.protocol.startsWith('kiro')){
+      e.preventDefault();
+      if(Math.abs(dy)<0.8)return;
+      var prev=__kiroZoomScale;
+      var clampedDy=Math.max(-40,Math.min(40,dy));
+      var nowZ=Date.now();
+      var snappedNow=false;
+      if(__kiroDetentActive){
+        var dir=clampedDy>0?1:-1;
+        if(__kiroDetentDir!==0&&dir!==__kiroDetentDir){
+          __kiroDetentAccum=0;
+        }
+        __kiroDetentDir=dir;
+        __kiroDetentAccum+=Math.abs(clampedDy);
+        if(__kiroDetentAccum<48){
+          __kiroZoomScale=__kiroDefaultZoom;
+          scheduleZoomApply(true);
+          return;
+        }
+        // Tension released — smoothly glide out from default without jumping
+        __kiroDetentActive=false;
+        __kiroDetentAccum=0;
+        __kiroDetentDir=0;
+        __kiroDetentCooldown=nowZ+260;
+        __kiroZoomScale=Math.max(0.5,Math.min(3.0,__kiroDefaultZoom*Math.exp(-dir*0.015)));
+        if(window.__kiroScrollHaptics&&window.ipc){
+          try{window.ipc.postMessage(JSON.stringify({cmd:'haptic_tick'}));}catch(err){}
+        }
+        scheduleZoomApply(false);
+        return;
+      }
+      var nextZoom=Math.max(0.5,Math.min(3.0,prev*Math.exp(-clampedDy*0.008)));
+      var prevDist=prev-__kiroDefaultZoom;
+      var nextDist=nextZoom-__kiroDefaultZoom;
+      var crossed=(prevDist>0&&nextDist<=0)||(prevDist<0&&nextDist>=0);
+      var approaching=Math.abs(nextDist)<Math.abs(prevDist)&&Math.abs(nextDist)<=0.04;
+      if(nowZ>__kiroDetentCooldown&&(crossed||approaching)){
+        __kiroZoomScale=__kiroDefaultZoom;
+        __kiroDetentActive=true;
+        __kiroDetentAccum=0;
+        __kiroDetentDir=0;
+        snappedNow=true;
+        if(window.__kiroScrollHaptics&&window.ipc){
+          try{window.ipc.postMessage(JSON.stringify({cmd:'haptic_tick'}));}catch(err){}
+        }
+      }else{
+        __kiroZoomScale=nextZoom;
+        if(window.__kiroScrollHaptics&&window.ipc){
+          var hitEdge=(__kiroZoomScale===0.5&&prev>0.5)||(__kiroZoomScale===3.0&&prev<3.0);
+          if(hitEdge){try{window.ipc.postMessage(JSON.stringify({cmd:'haptic_tick'}));}catch(err){}}
+        }
+      }
+      scheduleZoomApply(snappedNow);
+      return;
+    }
+    // Two-finger horizontal swipe Back/Forward (Windows & Linux only; macOS uses native WKWebView gestures)
+    if(!window.__kiroUseNativeSwipe&&window.__kiroTrackpadGestures&&!e.ctrlKey&&!e.metaKey&&Math.abs(dx)>Math.abs(dy)*1.35&&Math.abs(dx)>4&&!location.protocol.startsWith('kiro')){
+      if(!canScrollHoriz(e.target,dx)){
+        var nowS=Date.now();
+        if(nowS-__kiroSwipeLock>900){
+          __kiroSwipeAccum+=dx;
+          clearTimeout(__kiroSwipeTimer);
+          __kiroSwipeTimer=setTimeout(function(){__kiroSwipeAccum=0;},180);
+          if(__kiroSwipeAccum<-120){
+            __kiroSwipeAccum=0;__kiroSwipeLock=nowS;
+            showSwipeBadge('back');
+            try{if(window.ipc)window.ipc.postMessage(JSON.stringify({cmd:'go_back'}));}catch(err){}
+          }else if(__kiroSwipeAccum>120){
+            __kiroSwipeAccum=0;__kiroSwipeLock=nowS;
+            showSwipeBadge('forward');
+            try{if(window.ipc)window.ipc.postMessage(JSON.stringify({cmd:'go_forward'}));}catch(err){}
+          }
+        }
+      }
+    }
+    // Scroll haptic feedback ticks (macOS-only, controlled in Settings)
+    if(window.__kiroScrollHaptics&&!e.ctrlKey&&!e.metaKey&&Math.abs(dy)>Math.abs(dx)&&Math.abs(dy)>0){
+      var step=Math.max(20,Math.min(200,Number(window.__kiroScrollHapticsStep)||48));
+      __kiroHapticAccum+=Math.abs(dy);
+      var nowH=Date.now();
+      if(__kiroHapticAccum>=step&&nowH-__kiroLastHaptic>14){
+        __kiroHapticAccum=0;
+        __kiroLastHaptic=nowH;
+        try{if(window.ipc)window.ipc.postMessage(JSON.stringify({cmd:'haptic_tick'}));}catch(err){}
+      }
+    }
+    if(!window.__kiroInvertScroll||e.ctrlKey||e.metaKey||e.defaultPrevented)return;
     if(dx===0&&dy===0)return;
     e.preventDefault();
     var target=findScrollTarget(e.target);
@@ -879,7 +1228,7 @@ fn create_tab_webview(
     let proxy_dl_start = proxy.clone();
     let proxy_dl_done = proxy.clone();
 
-    WebViewBuilder::with_web_context(web_ctx)
+    let wv = WebViewBuilder::with_web_context(web_ctx)
         .with_bounds(c_rect)
         .with_user_agent(KIRO_UA)
         .with_url(url)
@@ -1010,7 +1359,12 @@ fn create_tab_webview(
             let _ = proxy_dl_done.send_event(UserEvent::DownloadUpdated(wid));
         })
         .build_as_child(window)
-        .expect("Failed to build tab WebView")
+        .expect("Failed to build tab WebView");
+    {
+        let guard = cfg.lock().unwrap();
+        set_macos_swipe_gestures(&wv, guard.trackpad_gestures);
+    }
+    wv
 }
 
 fn sync_split_pane_highlights(bw: &BrowserWindow, cfg: &KiroConfig) {
@@ -1175,6 +1529,38 @@ fn sync_chrome_ui_bw(bw: &BrowserWindow, cfg: &KiroConfig) {
     sync_split_pane_highlights(bw, cfg);
 }
 
+fn broadcast_other_windows(windows: &HashMap<WindowId, BrowserWindow>) {
+    let mut entries: Vec<(u64, WindowId, String, usize)> = windows
+        .iter()
+        .map(|(&wid, bw)| {
+            let active_title = bw
+                .tabs_meta
+                .iter()
+                .find(|t| t.id == bw.active_tab_id)
+                .map(|t| t.title.clone())
+                .unwrap_or_else(|| "Kiro".to_string());
+            (bw.win_num, wid, active_title, bw.tabs_meta.len())
+        })
+        .collect();
+    entries.sort_by_key(|e| e.0);
+    for (_, target_wid, _, _) in &entries {
+        let others: Vec<serde_json::Value> = entries
+            .iter()
+            .filter(|(_, wid, _, _)| wid != target_wid)
+            .map(|(num, _, title, count)| {
+                serde_json::json!({ "id": num, "title": title, "tabCount": count })
+            })
+            .collect();
+        if let Some(bw) = windows.get(target_wid) {
+            let js = format!(
+                "if(window.updateOtherWindows) window.updateOtherWindows({});",
+                serde_json::to_string(&others).unwrap_or_else(|_| "[]".to_string())
+            );
+            let _ = bw.chrome_webview.evaluate_script(&js);
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn spawn_browser_window(
     elwt: &EventLoopWindowTarget<UserEvent>,
@@ -1183,6 +1569,7 @@ fn spawn_browser_window(
     cfg: &Arc<Mutex<KiroConfig>>,
     userscripts: &str,
     next_tab_id: &mut u64,
+    next_win_num: &mut u64,
     is_private: bool,
     initial_url: Option<String>,
     proxy: &EventLoopProxy<UserEvent>,
@@ -1287,6 +1674,7 @@ fn spawn_browser_window(
     (
         wid,
         BrowserWindow {
+            win_num: { let n = *next_win_num; *next_win_num += 1; n },
             window,
             chrome_webview,
             split_divider,
@@ -1300,6 +1688,10 @@ fn spawn_browser_window(
             split_tab_id: None,
             split_right_focused: false,
             split_ratio: 0.5,
+            split_anim_from: 0.5,
+            split_anim_to: 0.5,
+            split_anim_start: None,
+            split_anim_dur_ms: 0.0,
             split_dragging: false,
             zoom_pct: 100,
         },
@@ -1387,6 +1779,7 @@ fn main() {
     }
 
     let mut next_tab_id: u64 = 1;
+    let mut next_win_num: u64 = 1;
     let mut windows: HashMap<WindowId, BrowserWindow> = HashMap::new();
     let (main_wid, main_bw) = spawn_browser_window(
         &event_loop,
@@ -1395,6 +1788,7 @@ fn main() {
         &cfg,
         &userscripts,
         &mut next_tab_id,
+        &mut next_win_num,
         false,
         None,
         &proxy,
@@ -1413,6 +1807,8 @@ fn main() {
                 windows.remove(&window_id);
                 if windows.is_empty() {
                     *control_flow = ControlFlow::Exit;
+                } else {
+                    broadcast_other_windows(&windows);
                 }
             }
             Event::WindowEvent {
@@ -1453,8 +1849,12 @@ fn main() {
                     let guard = cfg.lock().unwrap();
                     if let Some(wv) = bw.tabs.get(&tid) {
                         let _ = wv.evaluate_script(&format!(
-                            "if(window.__kiroSetInvertScroll) window.__kiroSetInvertScroll({});",
-                            guard.invert_scroll
+                            "if(window.__kiroSetInvertScroll) window.__kiroSetInvertScroll({});if(window.__kiroSetTrackpadGestures) window.__kiroSetTrackpadGestures({});if(window.__kiroSetScrollHaptics) window.__kiroSetScrollHaptics({}, {});if(window.__kiroApplyHdr) window.__kiroApplyHdr({});",
+                            guard.invert_scroll,
+                            guard.trackpad_gestures,
+                            cfg!(target_os = "macos") && guard.scroll_haptics_enabled,
+                            guard.scroll_haptics_step.clamp(20, 200),
+                            guard.hdr_preferred
                         ));
                     }
                     sync_chrome_ui_bw(bw, &guard);
@@ -1588,6 +1988,26 @@ fn main() {
                 }
                 broadcast_efficiency_stats(&windows, &guard);
             }
+            Event::UserEvent(UserEvent::HapticPulse(pat)) => {
+                let _ = trigger_macos_haptic(&pat);
+            }
+            Event::UserEvent(UserEvent::SplitAnimTick(wid)) => {
+                if let Some(bw) = windows.get_mut(&wid) {
+                    if let Some(start) = bw.split_anim_start {
+                        let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
+                        let dur = bw.split_anim_dur_ms.max(1.0);
+                        let t = (elapsed_ms / dur).clamp(0.0, 1.0);
+                        let ease = 1.0 - (1.0 - t).powi(3); // smooth ease-out cubic
+                        bw.split_ratio = bw.split_anim_from + (bw.split_anim_to - bw.split_anim_from) * ease;
+                        if t >= 1.0 {
+                            bw.split_ratio = bw.split_anim_to;
+                            bw.split_anim_start = None;
+                        }
+                        let guard = cfg.lock().unwrap();
+                        apply_window_bounds(bw, &guard);
+                    }
+                }
+            }
             Event::UserEvent(UserEvent::DownloadUpdated(wid)) => {
                 if let Some(bw) = windows.get(&wid) {
                     let guard = cfg.lock().unwrap();
@@ -1605,11 +2025,13 @@ fn main() {
                                 &cfg,
                                 &userscripts,
                                 &mut next_tab_id,
+                                &mut next_win_num,
                                 false,
                                 None,
                                 &proxy,
                             );
                             windows.insert(n_wid, n_bw);
+                            broadcast_other_windows(&windows);
                         }
                         "new_private_window" | "new_private_tab" => {
                             let (p_wid, p_bw) = spawn_browser_window(
@@ -1619,17 +2041,20 @@ fn main() {
                                 &cfg,
                                 &userscripts,
                                 &mut next_tab_id,
+                                &mut next_win_num,
                                 true,
                                 None,
                                 &proxy,
                             );
                             windows.insert(p_wid, p_bw);
+                            broadcast_other_windows(&windows);
                         }
                         "chrome_ready" => {
                             if let Some(bw) = windows.get(&wid) {
                                 let guard = cfg.lock().unwrap();
                                 sync_chrome_ui_bw(bw, &guard);
                             }
+                            broadcast_other_windows(&windows);
                         }
                         "new_tab" => {
                             let (is_priv, h_url) = {
@@ -1948,9 +2373,12 @@ fn main() {
                         "swap_split_sides" => {
                             if let Some(bw) = windows.get_mut(&wid) {
                                 if bw.split_tab_id.is_some() {
+                                    let from_r = bw.split_ratio;
+                                    let to_r = (1.0 - from_r).clamp(0.2, 0.8);
                                     bw.split_right_focused = !bw.split_right_focused;
                                     align_split_tab_order(bw);
                                     let guard = cfg.lock().unwrap();
+                                    start_split_anim(bw, wid, from_r, to_r, guard.animation_speed, &proxy);
                                     apply_window_bounds(bw, &guard);
                                     sync_chrome_ui_bw(bw, &guard);
                                 }
@@ -2006,6 +2434,7 @@ fn main() {
                         }
                         "split_drag_start" => {
                             if let Some(bw) = windows.get_mut(&wid) {
+                                bw.split_anim_start = None;
                                 bw.split_dragging = true;
                                 let guard = cfg.lock().unwrap();
                                 apply_window_bounds(bw, &guard);
@@ -2029,8 +2458,9 @@ fn main() {
                         }
                         "split_reset_ratio" => {
                             if let Some(bw) = windows.get_mut(&wid) {
-                                bw.split_ratio = 0.5;
+                                let from_r = bw.split_ratio;
                                 let guard = cfg.lock().unwrap();
+                                start_split_anim(bw, wid, from_r, 0.5, guard.animation_speed, &proxy);
                                 apply_window_bounds(bw, &guard);
                             }
                         }
@@ -2047,6 +2477,21 @@ fn main() {
                                             let item = bw.tabs_meta.remove(cur_idx);
                                             bw.tabs_meta.insert(clamped, item);
                                             let guard = cfg.lock().unwrap();
+                                            if let Some(sid) = bw.split_tab_id {
+                                                if let (Some(active_pos), Some(split_pos)) = (
+                                                    bw.tabs_meta.iter().position(|t| t.id == bw.active_tab_id),
+                                                    bw.tabs_meta.iter().position(|t| t.id == sid),
+                                                ) {
+                                                    let should_right = active_pos > split_pos;
+                                                    if bw.split_right_focused != should_right {
+                                                        let from_r = bw.split_ratio;
+                                                        let to_r = (1.0 - from_r).clamp(0.2, 0.8);
+                                                        bw.split_right_focused = should_right;
+                                                        start_split_anim(bw, wid, from_r, to_r, guard.animation_speed, &proxy);
+                                                        apply_window_bounds(bw, &guard);
+                                                    }
+                                                }
+                                            }
                                             sync_chrome_ui_bw(bw, &guard);
                                         }
                                     }
@@ -2091,23 +2536,130 @@ fn main() {
                                         &cfg,
                                         &userscripts,
                                         &mut next_tab_id,
+                                        &mut next_win_num,
                                         is_priv,
                                         Some(url),
                                         &proxy,
                                     );
                                     windows.insert(new_wid, new_bw);
+                                    broadcast_other_windows(&windows);
+                                }
+                            }
+                        }
+                        "move_tab_to_window" => {
+                            if let (Some(tab_id), Some(target_num_str)) = (msg.id, msg.url) {
+                                if let Ok(target_num) = target_num_str.parse::<u64>() {
+                                    let target_wid = windows
+                                        .iter()
+                                        .find(|(&w, bw)| w != wid && bw.win_num == target_num)
+                                        .map(|(&w, _)| w);
+                                    if let Some(t_wid) = target_wid {
+                                        let mut close_src = false;
+                                        let moved_info = if let Some(src_bw) = windows.get_mut(&wid) {
+                                            if let Some(pos) = src_bw.tabs_meta.iter().position(|t| t.id == tab_id) {
+                                                let info = src_bw.tabs_meta.remove(pos);
+                                                src_bw.tabs.remove(&tab_id);
+                                                if src_bw.split_tab_id == Some(tab_id) {
+                                                    src_bw.split_tab_id = None;
+                                                }
+                                                if src_bw.tabs_meta.is_empty() {
+                                                    close_src = true;
+                                                } else {
+                                                    if src_bw.active_tab_id == tab_id {
+                                                        if let Some(first) = src_bw.tabs_meta.first() {
+                                                            src_bw.active_tab_id = first.id;
+                                                        }
+                                                    }
+                                                    let guard = cfg.lock().unwrap();
+                                                    apply_window_bounds(src_bw, &guard);
+                                                    sync_chrome_ui_bw(src_bw, &guard);
+                                                }
+                                                Some((info.url, info.private))
+                                            } else {
+                                                None
+                                            }
+                                        } else {
+                                            None
+                                        };
+                                        if let Some((url, is_priv)) = moved_info {
+                                            if close_src {
+                                                windows.remove(&wid);
+                                            }
+                                            if let Some(dst_bw) = windows.get_mut(&t_wid) {
+                                                let new_tid = next_tab_id;
+                                                next_tab_id += 1;
+                                                let eff_priv = is_priv || dst_bw.is_private;
+                                                let ctx_key = if eff_priv {
+                                                    format!("{}-private", current_acc_id)
+                                                } else {
+                                                    current_acc_id.clone()
+                                                };
+                                                let web_ctx = web_contexts
+                                                    .entry(ctx_key)
+                                                    .or_insert_with(|| WebContext::new(Some(webkit_data_dir(&current_acc_id))));
+                                                let wv = create_tab_webview(
+                                                    &dst_bw.window,
+                                                    t_wid,
+                                                    web_ctx,
+                                                    new_tid,
+                                                    &url,
+                                                    eff_priv,
+                                                    dst_bw.win_w,
+                                                    dst_bw.win_h,
+                                                    &cfg,
+                                                    &userscripts,
+                                                    proxy.clone(),
+                                                );
+                                                dst_bw.tabs.insert(new_tid, wv);
+                                                dst_bw.tabs_meta.push(TabInfo {
+                                                    id: new_tid,
+                                                    title: title_from_url(&url),
+                                                    url,
+                                                    private: eff_priv,
+                                                    playing_audio: false,
+                                                    muted: false,
+                                                    sleeping: false,
+                                                    last_active_secs: now_secs(),
+                                                });
+                                                dst_bw.active_tab_id = new_tid;
+                                                let guard = cfg.lock().unwrap();
+                                                apply_window_bounds(dst_bw, &guard);
+                                                sync_chrome_ui_bw(dst_bw, &guard);
+                                            }
+                                            broadcast_other_windows(&windows);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        "set_zoom_label" => {
+                            if let Some(bw) = windows.get_mut(&wid) {
+                                if let Some(v) = msg.id {
+                                    bw.zoom_pct = (v as i32).clamp(50, 300);
+                                    let guard = cfg.lock().unwrap();
+                                    sync_chrome_ui_bw(bw, &guard);
                                 }
                             }
                         }
                         "zoom_in" | "zoom_out" | "zoom_reset" | "set_zoom" => {
+                            if msg.cmd == "zoom_reset" {
+                                let (en, pat) = {
+                                    let guard = cfg.lock().unwrap();
+                                    (guard.scroll_haptics_enabled, guard.scroll_haptics_pattern.clone())
+                                };
+                                if en { let _ = trigger_macos_haptic(&pat); }
+                            }
                             if let Some(bw) = windows.get_mut(&wid) {
                                 bw.zoom_pct = match msg.cmd.as_str() {
-                                    "zoom_in" => (bw.zoom_pct + 10).min(200),
+                                    "zoom_in" => (bw.zoom_pct + 10).min(300),
                                     "zoom_out" => (bw.zoom_pct - 10).max(50),
-                                    "set_zoom" => msg.id.map(|v| (v as i32).clamp(50, 200)).unwrap_or(100),
+                                    "set_zoom" => msg.id.map(|v| (v as i32).clamp(50, 300)).unwrap_or(100),
                                     _ => 100,
                                 };
-                                let js = format!("document.documentElement.style.zoom='{}%';", bw.zoom_pct);
+                                let js = format!(
+                                    "if(window.__kiroSetZoomScale) window.__kiroSetZoomScale({}); else document.documentElement.style.zoom='{}%';",
+                                    bw.zoom_pct, bw.zoom_pct
+                                );
                                 for wv in bw.tabs.values() {
                                     let _ = wv.evaluate_script(&js);
                                 }
@@ -2206,6 +2758,11 @@ fn main() {
                             }
                         }
                         "go_back" => {
+                            let (en, pat) = {
+                                let guard = cfg.lock().unwrap();
+                                (guard.scroll_haptics_enabled, guard.scroll_haptics_pattern.clone())
+                            };
+                            if en { let _ = trigger_macos_haptic(&pat); }
                             if let Some(bw) = windows.get(&wid) {
                                 if let Some(wv) = bw.tabs.get(&bw.active_tab_id) {
                                     let _ = wv.evaluate_script("history.back()");
@@ -2213,6 +2770,11 @@ fn main() {
                             }
                         }
                         "go_forward" => {
+                            let (en, pat) = {
+                                let guard = cfg.lock().unwrap();
+                                (guard.scroll_haptics_enabled, guard.scroll_haptics_pattern.clone())
+                            };
+                            if en { let _ = trigger_macos_haptic(&pat); }
                             if let Some(bw) = windows.get(&wid) {
                                 if let Some(wv) = bw.tabs.get(&bw.active_tab_id) {
                                     let _ = wv.evaluate_script("history.forward()");
@@ -2444,16 +3006,40 @@ fn main() {
                                 }
                             }
                         }
+                        "haptic_tick" => {
+                            let (en, pat) = {
+                                let guard = cfg.lock().unwrap();
+                                (guard.scroll_haptics_enabled, guard.scroll_haptics_pattern.clone())
+                            };
+                            if en {
+                                let _ = trigger_macos_haptic(&pat);
+                            }
+                        }
+                        "test_haptic" => {
+                            let pat = msg.url.unwrap_or_else(|| "level_change".to_string());
+                            if cfg!(target_os = "macos") {
+                                fire_haptic_burst(&proxy, &pat, 3, true);
+                                if let Some(bw) = windows.get(&wid) {
+                                    show_chrome_toast(bw, &format!("Previewing {} — rest finger on trackpad", pat), false);
+                                }
+                            } else if let Some(bw) = windows.get(&wid) {
+                                show_chrome_toast(bw, "Scroll haptics are macOS-only.", true);
+                            }
+                        }
                         "save_config" => {
                             if let Some(new_cfg) = msg.config {
                                 let mut guard = cfg.lock().unwrap();
                                 *guard = new_cfg;
                                 save_config(&guard);
                                 let theme_js = format!(
-                                    "if(window.updateKiroTheme) window.updateKiroTheme({});if(window.updateKiroAnim) window.updateKiroAnim({});if(window.__kiroSetInvertScroll) window.__kiroSetInvertScroll({});",
+                                    "if(window.updateKiroTheme) window.updateKiroTheme({});if(window.updateKiroAnim) window.updateKiroAnim({});if(window.__kiroSetInvertScroll) window.__kiroSetInvertScroll({});if(window.__kiroSetTrackpadGestures) window.__kiroSetTrackpadGestures({});if(window.__kiroSetScrollHaptics) window.__kiroSetScrollHaptics({}, {});if(window.__kiroApplyHdr) window.__kiroApplyHdr({});",
                                     serde_json::to_string(&guard.theme).unwrap_or_default(),
                                     guard.animation_speed,
-                                    guard.invert_scroll
+                                    guard.invert_scroll,
+                                    guard.trackpad_gestures,
+                                    cfg!(target_os = "macos") && guard.scroll_haptics_enabled,
+                                    guard.scroll_haptics_step.clamp(20, 200),
+                                    guard.hdr_preferred
                                 );
                                 for bw in windows.values() {
                                     sync_chrome_ui_bw(bw, &guard);
@@ -2473,10 +3059,14 @@ fn main() {
                                 };
                                 let guard = cfg.lock().unwrap();
                                 let theme_js = format!(
-                                    "if(window.updateKiroTheme) window.updateKiroTheme({});if(window.updateKiroAnim) window.updateKiroAnim({});if(window.__kiroSetInvertScroll) window.__kiroSetInvertScroll({});",
+                                    "if(window.updateKiroTheme) window.updateKiroTheme({});if(window.updateKiroAnim) window.updateKiroAnim({});if(window.__kiroSetInvertScroll) window.__kiroSetInvertScroll({});if(window.__kiroSetTrackpadGestures) window.__kiroSetTrackpadGestures({});if(window.__kiroSetScrollHaptics) window.__kiroSetScrollHaptics({}, {});if(window.__kiroApplyHdr) window.__kiroApplyHdr({});",
                                     serde_json::to_string(&guard.theme).unwrap_or_default(),
                                     guard.animation_speed,
-                                    guard.invert_scroll
+                                    guard.invert_scroll,
+                                    guard.trackpad_gestures,
+                                    cfg!(target_os = "macos") && guard.scroll_haptics_enabled,
+                                    guard.scroll_haptics_step.clamp(20, 200),
+                                    guard.hdr_preferred
                                 );
                                 for bw in windows.values_mut() {
                                     bw.win_w = new_w;

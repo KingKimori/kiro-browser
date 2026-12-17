@@ -10,95 +10,178 @@ permissions:
   contents: write
 
 jobs:
-  build:
-    name: Build (${{ matrix.name }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: macos-arm64
-            os: macos-latest
-            target: aarch64-apple-darwin
-          - name: macos-x86_64
-            os: macos-13
-            target: x86_64-apple-darwin
-          - name: windows-x64
-            os: windows-latest
-            target: x86_64-pc-windows-msvc
-          - name: linux-x64
-            os: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-
+  build-macos-universal:
+    name: Build (macOS Universal — Apple Silicon + Intel)
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Rust target
+      - name: Install Rust toolchains (arm64 + x86_64)
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
 
-      - name: Install Linux dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf
-
-      - name: Build release binary
+      - name: Build Apple Silicon & Intel binaries
         working-directory: source
-        run: cargo build --release --target ${{ matrix.target }}
+        run: |
+          cargo build --release --target aarch64-apple-darwin
+          cargo build --release --target x86_64-apple-darwin
 
-      - name: Package macOS DMG (drag to Applications)
-        if: runner.os == 'macOS'
+      - name: Merge into Universal macOS DMG
         shell: bash
         run: |
+          VER="${{ github.ref_name }}"
+          if [ "$VER" = "main" ] || [ -z "$VER" ]; then VER="v1.1.0"; fi
           mkdir -p dist dmg_stage
           APP="dmg_stage/Kiro.app"
           mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-          cp "source/target/${{ matrix.target }}/release/kiro" "$APP/Contents/MacOS/kiro"
+          lipo -create \
+            "source/target/aarch64-apple-darwin/release/kiro" \
+            "source/target/x86_64-apple-darwin/release/kiro" \
+            -output "$APP/Contents/MacOS/kiro"
           cp "Kiro.app/Contents/Info.plist" "$APP/Contents/Info.plist"
           cp "Kiro.app/Contents/Resources/Kiro.icns" "$APP/Contents/Resources/Kiro.icns"
           codesign --force --deep --sign - "$APP"
           ln -s /Applications dmg_stage/Applications
-          DMG="dist/Kiro-Web-Browser-v1.0.0-${{ matrix.name }}.dmg"
-          hdiutil create -volname "Kiro Web Browser v1.0.0" -srcfolder dmg_stage -ov -format UDZO "$DMG"
+          DMG="dist/Kiro-Web-Browser-${VER}-macOS-Universal.dmg"
+          hdiutil create -volname "Kiro Web Browser ${VER}" -srcfolder dmg_stage -ov -format UDZO "$DMG"
           echo "ASSET=$DMG" >> "$GITHUB_ENV"
 
-      - name: Package Windows Setup Wizard (Inno Setup)
-        if: runner.os == 'Windows'
+      - name: Upload macOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kiro-macos-universal
+          path: ${{ env.ASSET }}
+
+      - name: Attach macOS Universal DMG to Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: ${{ env.ASSET }}
+
+  build-windows-universal:
+    name: Build (Windows Universal — x64 + ARM64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchains (x64 + ARM64)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc,aarch64-pc-windows-msvc
+
+      - name: Build Windows x64 & ARM64 binaries
+        working-directory: source
+        run: |
+          cargo build --release --target x86_64-pc-windows-msvc
+          cargo build --release --target aarch64-pc-windows-msvc
+
+      - name: Package Universal Windows Setup Wizard (Inno Setup)
         shell: pwsh
         run: |
+          $ver = "${{ github.ref_name }}"
+          if (-not $ver -or $ver -eq "main") { $ver = "v1.1.0" }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
             choco install innosetup -y --no-progress
             $env:Path += ";C:\Program Files (x86)\Inno Setup 6"
           }
           iscc installers\windows\kiro.iss
-          echo "ASSET=dist/Kiro-Web-Browser-v1.0.0-Windows-Setup.exe" >> $env:GITHUB_ENV
+          $built = Get-ChildItem dist\*-Windows-Setup.exe | Select-Object -First 1
+          $target = "dist\Kiro-Web-Browser-${ver}-Windows-Setup.exe"
+          if ($built.FullName -ne (Resolve-Path -LiteralPath $target -ErrorAction SilentlyContinue)) {
+            Move-Item -Force $built.FullName $target
+          }
+          echo "ASSET=$target" >> $env:GITHUB_ENV
 
-      - name: Package Linux installer bundle (Arch/CachyOS, Debian, Fedora)
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          mkdir -p dist/kiro-linux-pkg
-          cp "source/target/${{ matrix.target }}/release/kiro" "dist/kiro-linux-pkg/kiro-linux-x64"
-          cp "installers/linux/install.sh" "dist/kiro-linux-pkg/install.sh"
-          cp "installers/linux/kiro.png" "dist/kiro-linux-pkg/kiro.png"
-          chmod +x "dist/kiro-linux-pkg/kiro-linux-x64" "dist/kiro-linux-pkg/install.sh"
-          tar -czf "dist/kiro-linux-x64.tar.gz" -C dist/kiro-linux-pkg .
-          cp "installers/linux/install.sh" "dist/install.sh"
-          echo "ASSET=dist/kiro-linux-x64.tar.gz" >> "$GITHUB_ENV"
-
-      - name: Upload workflow artifact
+      - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
         with:
-          name: kiro-${{ matrix.name }}
+          name: kiro-windows-universal
           path: ${{ env.ASSET }}
 
-      - name: Attach to GitHub Release (on tags)
+      - name: Attach Windows Setup to Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: |
-            ${{ env.ASSET }}
-            ${{ runner.os == 'Linux' && 'dist/install.sh' || '' }}
+          generate_release_notes: true
+          files: ${{ env.ASSET }}
+
+  build-linux-x64:
+    name: Build Linux (x86_64)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-gnu
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - name: Build x86_64 binary
+        working-directory: source
+        run: cargo build --release --target x86_64-unknown-linux-gnu
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kiro-bin-linux-x64
+          path: source/target/x86_64-unknown-linux-gnu/release/kiro
+
+  build-linux-arm64:
+    name: Build Linux (ARM64)
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-gnu
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - name: Build ARM64 binary
+        working-directory: source
+        run: cargo build --release --target aarch64-unknown-linux-gnu
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kiro-bin-linux-arm64
+          path: source/target/aarch64-unknown-linux-gnu/release/kiro
+
+  package-linux-universal:
+    name: Package (Linux Universal — x86_64 + ARM64)
+    needs: [build-linux-x64, build-linux-arm64]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kiro-bin-linux-x64
+          path: dist/kiro-linux-pkg
+      - run: mv dist/kiro-linux-pkg/kiro dist/kiro-linux-pkg/kiro-linux-x64
+      - uses: actions/download-artifact@v4
+        with:
+          name: kiro-bin-linux-arm64
+          path: dist/kiro-linux-pkg
+      - run: mv dist/kiro-linux-pkg/kiro dist/kiro-linux-pkg/kiro-linux-arm64
+      - name: Bundle universal Linux installer tarball
+        shell: bash
+        run: |
+          VER="${{ github.ref_name }}"
+          if [ "$VER" = "main" ] || [ -z "$VER" ]; then VER="v1.1.0"; fi
+          cp "installers/linux/install.sh" "dist/kiro-linux-pkg/install.sh"
+          cp "installers/linux/kiro.png" "dist/kiro-linux-pkg/kiro.png"
+          chmod +x dist/kiro-linux-pkg/kiro-linux-x64 dist/kiro-linux-pkg/kiro-linux-arm64 dist/kiro-linux-pkg/install.sh
+          TAR="dist/Kiro-Web-Browser-${VER}-Linux.tar.gz"
+          tar -czf "$TAR" -C dist/kiro-linux-pkg .
+          echo "ASSET=$TAR" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kiro-linux-universal
+          path: ${{ env.ASSET }}
+      - name: Attach Linux Universal bundle to Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: ${{ env.ASSET }}
