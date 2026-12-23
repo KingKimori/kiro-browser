@@ -17,3 +17,7 @@ source/Kiro Test.app
 vault.json
 *.1pux
 *.opvault
+
+# Local preview/testing files (keep locally, don't push to GitHub)
+installers/GitHub-Release-Preview.html
+installers/Installer-Preview.html
