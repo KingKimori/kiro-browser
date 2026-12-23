@@ -1,6 +1,6 @@
 ; Kiro Web Browser v1.2 — Universal Windows Setup Wizard (Inno Setup 6)
-; Online installer: small download, checks for Microsoft Edge WebView2 Runtime
-; and automatically downloads & installs it if missing.
+; Online installer: detects CPU architecture (x64 vs ARM64), installs the matching
+; binary, and checks/downloads Microsoft Edge WebView2 Runtime if missing.
 ;
 ; Build:
 ;   iscc installers\windows\kiro.iss
@@ -35,6 +35,11 @@ DisableDirPage=no
 OutputDir=..\..\dist
 OutputBaseFilename={#MyOutputName}
 SetupIconFile=kiro.ico
+WizardImageFile=wizard_sidebar.bmp
+WizardSmallImageFile=wizard_small.bmp
+WizardImageStretch=no
+WizardImageBackColor=$00191210
+WizardSmallImageBackColor=$001F1614
 UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2/max
 SolidCompression=yes
@@ -74,6 +79,14 @@ begin
   Result := ProcessorArchitecture = paARM64;
 end;
 
+function GetArchLabel(): String;
+begin
+  if IsArm64() then
+    Result := 'ARM64 (Windows on ARM)'
+  else
+    Result := 'x86_64 (64-bit Intel / AMD)';
+end;
+
 function IsWebView2Installed(): Boolean;
 var
   Version: String;
@@ -84,28 +97,39 @@ begin
     or RegQueryStringValue(HKCU, 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Version) and (Version <> '') and (Version <> '0.0.0.0');
 end;
 
+function GetWebView2Status(): String;
+begin
+  if IsWebView2Installed() then
+    Result := 'Detected (ready)'
+  else
+    Result := 'Not detected (will auto-download)';
+end;
+
 procedure InitializeWizard();
 begin
   WizardForm.WelcomeLabel1.Caption := 'Welcome to Kiro Setup';
   WizardForm.WelcomeLabel2.Caption :=
     'This will install Kiro Web Browser v{#MyAppVersion} on your computer.' + #13#10 + #13#10 +
+    'Detected System:' + #13#10 +
+    '  • CPU Architecture: ' + GetArchLabel() + #13#10 +
+    '  • WebView2 Runtime: ' + GetWebView2Status() + #13#10 + #13#10 +
     'Highlights:' + #13#10 +
     '  • Pure Rust Speed — native WebView2 engine, zero Chromium bloat' + #13#10 +
     '  • Ad & Tracker Shield — built in, no extensions required' + #13#10 +
     '  • Split Screen & Live Tab Previews' + #13#10 +
     '  • Smart Hardware Efficiency (adapts to your CPU & RAM)' + #13#10 + #13#10 +
-    'Setup automatically checks for Microsoft Edge WebView2 Runtime and downloads it if needed.' + #13#10 +
-    'Your bookmarks, history, and profiles in %USERPROFILE%\.kiro are always preserved during updates.';
+    'Your bookmarks, history, and profiles in %USERPROFILE%\.kiro are always preserved.';
   WebView2Page := CreateOutputProgressPage('Checking Runtime Requirements', 'Verifying Microsoft Edge WebView2 Runtime…');
 end;
 
-procedure DownloadAndInstallWebView2();
+function DownloadAndInstallWebView2(): Boolean;
 var
   BootstrapperPath: String;
   ResultCode: Integer;
   PsCmd: String;
   Wv2Url: String;
 begin
+  Result := True;
   Wv2Url := '{#WebView2Url}';
   if Wv2Url = '' then
     Wv2Url := GetEnv('KIRO_WEBVIEW2_URL');
@@ -113,7 +137,8 @@ begin
   begin
     MsgBox('Microsoft Edge WebView2 Runtime was not detected on this PC.' + #13#10 +
            'Please install WebView2 Runtime from Microsoft before launching Kiro Web Browser.',
-           mbInformation, MB_OK);
+           mbError, MB_OK);
+    Result := False;
     Exit;
   end;
 
@@ -122,20 +147,30 @@ begin
   try
     WebView2Page.SetText('Downloading Microsoft Edge WebView2 Evergreen Runtime…', 'This is only required once.');
     WebView2Page.SetProgress(25, 100);
-    PsCmd := '-NoProfile -ExecutionPolicy Bypass -Command "$env:KIRO_DL_URL=''' + Wv2Url + '''; $env:KIRO_DL_OUT=''' + BootstrapperPath + '''; Invoke-WebRequest -Uri $env:KIRO_DL_URL -OutFile $env:KIRO_DL_OUT -UseBasicParsing"';
+    PsCmd := '-NoProfile -ExecutionPolicy Bypass -Command "$ProgressPreference=''SilentlyContinue''; [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -Uri ''' + Wv2Url + ''' -OutFile ''' + BootstrapperPath + ''' -UseBasicParsing"';
     if Exec('powershell.exe', PsCmd, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0) and FileExists(BootstrapperPath) then
     begin
       WebView2Page.SetText('Installing Microsoft Edge WebView2 Runtime silently…', 'Almost ready…');
       WebView2Page.SetProgress(70, 100);
-      Exec(BootstrapperPath, '/silent /install', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+      if Exec(BootstrapperPath, '/silent /install', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0) then
+      begin
+        WebView2Page.SetProgress(100, 100);
+        Result := True;
+      end
+      else
+      begin
+        MsgBox('WebView2 Runtime installer exited with code ' + IntToStr(ResultCode) + '.' + #13#10 +
+               'You can continue setup, or install WebView2 manually from Microsoft.',
+               mbInformation, MB_OK);
+      end;
     end
     else
     begin
-      MsgBox('Could not automatically download Microsoft Edge WebView2 Runtime.' + #13#10 +
+      MsgBox('Could not download Microsoft Edge WebView2 Runtime.' + #13#10 +
              'Please check your internet connection and re-run Setup.',
-             mbInformation, MB_OK);
+             mbError, MB_OK);
+      Result := False;
     end;
-    WebView2Page.SetProgress(100, 100);
   finally
     WebView2Page.Hide;
   end;
@@ -146,6 +181,6 @@ begin
   Result := True;
   if (CurPageID = wpReady) and (not IsWebView2Installed()) then
   begin
-    DownloadAndInstallWebView2();
+    Result := DownloadAndInstallWebView2();
   end;
 end;
