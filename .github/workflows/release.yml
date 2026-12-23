@@ -54,6 +54,7 @@ jobs:
           fi
           VER_SHORT="${VER%.0}"
           DMG="dist/Kiro-${VER_SHORT}-macOS.dmg"
+          mkdir -p "Kiro.app/Contents/MacOS"
           cp "$APP/Contents/MacOS/kiro" "Kiro.app/Contents/MacOS/kiro"
           if bash installers/macos/build_dmg.sh && [ -f "installers/macos/Kiro-v1.2-macOS.dmg" ]; then
             mv "installers/macos/Kiro-v1.2-macOS.dmg" "$DMG"
