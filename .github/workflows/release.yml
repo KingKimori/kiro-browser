@@ -148,31 +148,11 @@ jobs:
           VER="${{ github.ref_name }}"
           if [ "$VER" = "main" ] || [ -z "$VER" ]; then VER="v1.2"; fi
           VER_SHORT="${VER%.0}"
-          mkdir -p dist Kiro.AppDir/usr/bin Kiro.AppDir/usr/lib
+          mkdir -p dist Kiro.AppDir/usr/bin
           cp source/target/x86_64-unknown-linux-gnu/release/kiro Kiro.AppDir/usr/bin/kiro-bin
           chmod +x Kiro.AppDir/usr/bin/kiro-bin
           cp installers/linux/kiro.png Kiro.AppDir/kiro.png
           ln -sf kiro.png Kiro.AppDir/.DirIcon
-          # Bundle non-core shared libraries so the AppImage runs across distros
-          ldd Kiro.AppDir/usr/bin/kiro-bin | awk '/=> \// {print $3}' | while read -r lib; do
-            base="$(basename "$lib")"
-            case "$base" in
-              libc.so*|libm.so*|libdl.so*|libpthread.so*|librt.so*|libgcc_s.so*|libstdc++.so*|libresolv.so*|libnsl.so*|ld-linux*|libGL*.so*|libEGL*.so*|libdrm*.so*|libgbm*.so*|libwayland*.so*|libX11*.so*|libxcb*.so*|libXext*.so*|libXrender*.so*|libXfixes*.so*|libXcursor*.so*|libXi*.so*|libXrandr*.so*|libXdamage*.so*|libXcomposite*.so*|libfontconfig*.so*|libfreetype*.so*)
-                continue
-                ;;
-            esac
-            [ -f "$lib" ] && cp -Ln "$lib" Kiro.AppDir/usr/lib/ || true
-          done
-          # Copy WebKitGTK helper processes if present
-          WK_PROC="$(find /usr/lib -maxdepth 4 -name WebKitNetworkProcess 2>/dev/null | head -n 1 || true)"
-          if [ -n "$WK_PROC" ]; then
-            WK_DIR="$(dirname "$WK_PROC")"
-            mkdir -p Kiro.AppDir/usr/lib/webkit2gtk-4.1
-            cp -Ln "$WK_DIR"/WebKit* Kiro.AppDir/usr/lib/webkit2gtk-4.1/ 2>/dev/null || true
-            chmod +x Kiro.AppDir/usr/lib/webkit2gtk-4.1/WebKit* 2>/dev/null || true
-            cp -rn "$WK_DIR"/injected-bundle Kiro.AppDir/usr/lib/webkit2gtk-4.1/ 2>/dev/null || true
-            ls -la Kiro.AppDir/usr/lib/webkit2gtk-4.1/
-          fi
           cat > Kiro.AppDir/kiro.desktop <<'EOF'
           [Desktop Entry]
           Type=Application
@@ -188,12 +168,7 @@ jobs:
           cat > Kiro.AppDir/AppRun <<'EOF'
           #!/usr/bin/env bash
           HERE="$(dirname "$(readlink -f "$0")")"
-          export LD_LIBRARY_PATH="${HERE}/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-          if [ -d "${HERE}/usr/lib/webkit2gtk-4.1" ]; then
-            export WEBKIT_EXEC_PATH="${HERE}/usr/lib/webkit2gtk-4.1"
-          elif [ -d "/usr/lib/webkit2gtk-4.1" ]; then
-            export WEBKIT_EXEC_PATH="/usr/lib/webkit2gtk-4.1"
-          fi
+          # Use the host distro's native WebKitGTK so WebKitNetworkProcess uses the distro's real path
           if [ -n "${DISPLAY:-}" ] && [ -z "${GDK_BACKEND:-}" ]; then
             export GDK_BACKEND=x11
           fi
@@ -240,31 +215,11 @@ jobs:
           VER="${{ github.ref_name }}"
           if [ "$VER" = "main" ] || [ -z "$VER" ]; then VER="v1.2"; fi
           VER_SHORT="${VER%.0}"
-          mkdir -p dist Kiro.AppDir/usr/bin Kiro.AppDir/usr/lib
+          mkdir -p dist Kiro.AppDir/usr/bin
           cp source/target/aarch64-unknown-linux-gnu/release/kiro Kiro.AppDir/usr/bin/kiro-bin
           chmod +x Kiro.AppDir/usr/bin/kiro-bin
           cp installers/linux/kiro.png Kiro.AppDir/kiro.png
           ln -sf kiro.png Kiro.AppDir/.DirIcon
-          # Bundle non-core shared libraries so the AppImage runs across distros
-          ldd Kiro.AppDir/usr/bin/kiro-bin | awk '/=> \// {print $3}' | while read -r lib; do
-            base="$(basename "$lib")"
-            case "$base" in
-              libc.so*|libm.so*|libdl.so*|libpthread.so*|librt.so*|libgcc_s.so*|libstdc++.so*|libresolv.so*|libnsl.so*|ld-linux*|libGL*.so*|libEGL*.so*|libdrm*.so*|libgbm*.so*|libwayland*.so*|libX11*.so*|libxcb*.so*|libXext*.so*|libXrender*.so*|libXfixes*.so*|libXcursor*.so*|libXi*.so*|libXrandr*.so*|libXdamage*.so*|libXcomposite*.so*|libfontconfig*.so*|libfreetype*.so*)
-                continue
-                ;;
-            esac
-            [ -f "$lib" ] && cp -Ln "$lib" Kiro.AppDir/usr/lib/ || true
-          done
-          # Copy WebKitGTK helper processes if present
-          WK_PROC="$(find /usr/lib -maxdepth 4 -name WebKitNetworkProcess 2>/dev/null | head -n 1 || true)"
-          if [ -n "$WK_PROC" ]; then
-            WK_DIR="$(dirname "$WK_PROC")"
-            mkdir -p Kiro.AppDir/usr/lib/webkit2gtk-4.1
-            cp -Ln "$WK_DIR"/WebKit* Kiro.AppDir/usr/lib/webkit2gtk-4.1/ 2>/dev/null || true
-            chmod +x Kiro.AppDir/usr/lib/webkit2gtk-4.1/WebKit* 2>/dev/null || true
-            cp -rn "$WK_DIR"/injected-bundle Kiro.AppDir/usr/lib/webkit2gtk-4.1/ 2>/dev/null || true
-            ls -la Kiro.AppDir/usr/lib/webkit2gtk-4.1/
-          fi
           cat > Kiro.AppDir/kiro.desktop <<'EOF'
           [Desktop Entry]
           Type=Application
@@ -280,12 +235,7 @@ jobs:
           cat > Kiro.AppDir/AppRun <<'EOF'
           #!/usr/bin/env bash
           HERE="$(dirname "$(readlink -f "$0")")"
-          export LD_LIBRARY_PATH="${HERE}/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-          if [ -d "${HERE}/usr/lib/webkit2gtk-4.1" ]; then
-            export WEBKIT_EXEC_PATH="${HERE}/usr/lib/webkit2gtk-4.1"
-          elif [ -d "/usr/lib/webkit2gtk-4.1" ]; then
-            export WEBKIT_EXEC_PATH="/usr/lib/webkit2gtk-4.1"
-          fi
+          # Use the host distro's native WebKitGTK so WebKitNetworkProcess uses the distro's real path
           if [ -n "${DISPLAY:-}" ] && [ -z "${GDK_BACKEND:-}" ]; then
             export GDK_BACKEND=x11
           fi
