@@ -31,7 +31,7 @@ jobs:
         shell: bash
         run: |
           VER="${{ github.ref_name }}"
-          if [ "$VER" = "main" ] || [ -z "$VER" ]; then VER="v1.1.0"; fi
+          if [ "$VER" = "main" ] || [ -z "$VER" ]; then VER="v1.2"; fi
           mkdir -p dist dmg_stage
           APP="dmg_stage/Kiro.app"
           mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -41,10 +41,25 @@ jobs:
             -output "$APP/Contents/MacOS/kiro"
           cp "Kiro.app/Contents/Info.plist" "$APP/Contents/Info.plist"
           cp "Kiro.app/Contents/Resources/Kiro.icns" "$APP/Contents/Resources/Kiro.icns"
+          lipo -info "$APP/Contents/MacOS/kiro"
           codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict "$APP"
           ln -s /Applications dmg_stage/Applications
-          DMG="dist/Kiro-Web-Browser-${VER}-macOS-Universal.dmg"
-          hdiutil create -volname "Kiro Web Browser ${VER}" -srcfolder dmg_stage -ov -format UDZO "$DMG"
+          mkdir -p dmg_stage/.background
+          if [ -f "installers/macos/dmg_background.png" ]; then
+            cp "installers/macos/dmg_background.png" dmg_stage/.background/dmg_background.png
+          fi
+          if [ -f "$APP/Contents/Resources/Kiro.icns" ]; then
+            cp "$APP/Contents/Resources/Kiro.icns" dmg_stage/.VolumeIcon.icns
+          fi
+          VER_SHORT="${VER%.0}"
+          DMG="dist/Kiro-${VER_SHORT}-macOS.dmg"
+          cp "$APP/Contents/MacOS/kiro" "Kiro.app/Contents/MacOS/kiro"
+          if bash installers/macos/build_dmg.sh && [ -f "installers/macos/Kiro-v1.2-macOS.dmg" ]; then
+            mv "installers/macos/Kiro-v1.2-macOS.dmg" "$DMG"
+          else
+            hdiutil create -volname "Kiro Web Browser ${VER}" -srcfolder dmg_stage -ov -format UDZO "$DMG"
+          fi
           echo "ASSET=$DMG" >> "$GITHUB_ENV"
 
       - name: Upload macOS artifact
@@ -57,6 +72,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
+          body_path: RELEASE_NOTES.md
           generate_release_notes: true
           files: ${{ env.ASSET }}
 
@@ -81,19 +97,17 @@ jobs:
         shell: pwsh
         run: |
           $ver = "${{ github.ref_name }}"
-          if (-not $ver -or $ver -eq "main") { $ver = "v1.1.0" }
+          if (-not $ver -or $ver -eq "main") { $ver = "v1.2" }
+          $verShort = $ver -replace '\.0$', ''
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
             choco install innosetup -y --no-progress
             $env:Path += ";C:\Program Files (x86)\Inno Setup 6"
           }
-          iscc installers\windows\kiro.iss
-          $built = Get-ChildItem dist\*-Windows-Setup.exe | Select-Object -First 1
-          $target = "dist\Kiro-Web-Browser-${ver}-Windows-Setup.exe"
-          if ($built.FullName -ne (Resolve-Path -LiteralPath $target -ErrorAction SilentlyContinue)) {
-            Move-Item -Force $built.FullName $target
-          }
-          echo "ASSET=$target" >> $env:GITHUB_ENV
+          $wv2Url = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
+          $outName = "Kiro-${verShort}-Windows"
+          iscc "/DWebView2Url=$wv2Url" "/DMyOutputName=$outName" installers\windows\kiro.iss
+          echo "ASSET=dist\${outName}.exe" >> $env:GITHUB_ENV
 
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
@@ -105,6 +119,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
+          body_path: RELEASE_NOTES.md
           generate_release_notes: true
           files: ${{ env.ASSET }}
 
@@ -168,11 +183,12 @@ jobs:
         shell: bash
         run: |
           VER="${{ github.ref_name }}"
-          if [ "$VER" = "main" ] || [ -z "$VER" ]; then VER="v1.1.0"; fi
+          if [ "$VER" = "main" ] || [ -z "$VER" ]; then VER="v1.2"; fi
           cp "installers/linux/install.sh" "dist/kiro-linux-pkg/install.sh"
           cp "installers/linux/kiro.png" "dist/kiro-linux-pkg/kiro.png"
           chmod +x dist/kiro-linux-pkg/kiro-linux-x64 dist/kiro-linux-pkg/kiro-linux-arm64 dist/kiro-linux-pkg/install.sh
-          TAR="dist/Kiro-Web-Browser-${VER}-Linux.tar.gz"
+          VER_SHORT="${VER%.0}"
+          TAR="dist/Kiro-${VER_SHORT}-Linux.tar.gz"
           tar -czf "$TAR" -C dist/kiro-linux-pkg .
           echo "ASSET=$TAR" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v4
@@ -183,5 +199,6 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
+          body_path: RELEASE_NOTES.md
           generate_release_notes: true
           files: ${{ env.ASSET }}

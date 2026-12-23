@@ -1,5 +1,4 @@
 use crate::config::KiroConfig;
-use crate::ui::KIRO_LOGO_SVG;
 
 fn html_escape(s: &str) -> String {
     s.replace('&', "&amp;")
@@ -36,34 +35,48 @@ pub fn render_newtab_html(cfg: &KiroConfig) -> String {
     --border: rgba(255,255,255,0.22);
   }}
   * {{ box-sizing: border-box; }}
+  html {{
+    min-height: 100%;
+    background: var(--bg);
+  }}
   body {{
     margin: 0; min-height: 100vh;
-    background:
-      radial-gradient(620px circle at 22% 18%, rgba(212,175,55,0.16), transparent 62%),
-      radial-gradient(680px circle at 80% 78%, rgba(86,136,255,0.14), transparent 64%),
-      radial-gradient(460px circle at 52% 45%, rgba(255,255,255,0.04), transparent 60%),
-      var(--bg);
+    background: transparent;
     color: var(--text);
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
     display: flex; flex-direction: column; align-items: center; justify-content: center;
     padding: 28px;
+    position: relative;
+  }}
+  body::before {{
+    content: "";
+    position: fixed; inset: 0; z-index: -1; pointer-events: none;
+    background:
+      radial-gradient(620px circle at 22% 18%, rgba(212,175,55,0.14), transparent 62%),
+      radial-gradient(680px circle at 80% 78%, rgba(86,136,255,0.12), transparent 64%),
+      var(--bg);
+    transform: translateZ(0);
   }}
   .gear-btn {{
     position: fixed; top: 18px; right: 22px;
     width: 40px; height: 40px; border-radius: 50%;
     display: flex; align-items: center; justify-content: center;
-    background: linear-gradient(145deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.05) 100%);
+    background: rgba(34,38,52,0.88);
     color: var(--text);
-    border: 1px solid rgba(255,255,255,0.28);
-    backdrop-filter: blur(28px) saturate(210%); -webkit-backdrop-filter: blur(28px) saturate(210%);
-    box-shadow: inset 0 1.5px 0 rgba(255,255,255,0.42), inset 0 -1px 0 rgba(0,0,0,0.25), 0 8px 22px rgba(0,0,0,0.32);
+    border: 1px solid rgba(255,255,255,0.22);
+    box-shadow: 0 6px 18px rgba(0,0,0,0.28);
     font-size: 17px; cursor: pointer;
-    transition: transform 0.18s ease, border-color 0.18s ease;
+    transition: transform 0.16s ease, border-color 0.16s ease;
   }}
   .gear-btn:hover {{ border-color: var(--accent); transform: rotate(30deg) scale(1.05); }}
+  @keyframes heroIn {{
+    from {{ opacity: 0; transform: translateY(10px); }}
+    to {{ opacity: 1; transform: translateY(0); }}
+  }}
   .brand {{
     display: flex; flex-direction: column; align-items: center; gap: 10px;
     margin-bottom: 26px; text-align: center;
+    animation: heroIn 0.30s cubic-bezier(0.22, 1, 0.36, 1) both;
   }}
   .brand-row {{
     display: flex; align-items: center; gap: 14px;
@@ -72,30 +85,27 @@ pub fn render_newtab_html(cfg: &KiroConfig) -> String {
     margin: 0; font-size: 34px; letter-spacing: -0.7px; font-weight: 750;
     background: linear-gradient(135deg, #FFFFFF 0%, #F8E6AC 52%, #D4AF37 100%);
     -webkit-background-clip: text; -webkit-text-fill-color: transparent;
-    filter: drop-shadow(0 4px 18px rgba(212,175,55,0.24));
   }}
   .brand-badge {{
     padding: 4px 12px; border-radius: 999px;
     font-size: 11px; letter-spacing: 0.6px; text-transform: uppercase; font-weight: 600;
     color: rgba(255,244,210,0.88);
-    background: linear-gradient(135deg, rgba(255,255,255,0.14), rgba(255,255,255,0.04));
-    border: 1px solid rgba(255,255,255,0.22);
-    backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
-    box-shadow: inset 0 1px 0 rgba(255,255,255,0.28);
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.18);
   }}
   .search-box {{
     width: min(640px, 100%);
     display: {search_display}; align-items: center; gap: 12px;
-    background: linear-gradient(150deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.04) 55%, rgba(255,255,255,0.09) 100%);
-    border: 1px solid rgba(255,255,255,0.28);
+    background: rgba(28,32,44,0.92);
+    border: 1px solid rgba(255,255,255,0.22);
     border-radius: 22px; padding: 13px 18px;
-    backdrop-filter: blur(34px) saturate(210%); -webkit-backdrop-filter: blur(34px) saturate(210%);
-    box-shadow: inset 0 1.5px 0 rgba(255,255,255,0.40), inset 0 -1px 0 rgba(0,0,0,0.24), 0 16px 40px rgba(0,0,0,0.34);
+    box-shadow: 0 12px 32px rgba(0,0,0,0.30);
     transition: border-color 0.16s ease, box-shadow 0.16s ease;
+    animation: heroIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) 0.04s both;
   }}
   .search-box:focus-within {{
     border-color: var(--accent);
-    box-shadow: inset 0 1.5px 0 rgba(255,255,255,0.46), 0 0 0 2px rgba(212,175,55,0.26), 0 18px 44px rgba(0,0,0,0.38);
+    box-shadow: 0 0 0 2px rgba(212,175,55,0.24), 0 14px 36px rgba(0,0,0,0.34);
   }}
   .search-box input {{
     flex: 1; border: none; outline: none; background: transparent;
@@ -104,17 +114,17 @@ pub fn render_newtab_html(cfg: &KiroConfig) -> String {
   .pins {{
     margin-top: 28px; width: min(660px, 100%);
     display: {pins_display}; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 13px;
+    animation: heroIn 0.38s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
   }}
   .pin {{
     position: relative;
-    background: linear-gradient(155deg, rgba(255,255,255,0.15) 0%, rgba(255,255,255,0.04) 60%, rgba(255,255,255,0.08) 100%);
-    border: 1px solid rgba(255,255,255,0.24);
+    background: rgba(30,34,46,0.88);
+    border: 1px solid rgba(255,255,255,0.18);
     border-radius: 18px; padding: 15px 10px; text-align: center; cursor: pointer;
-    backdrop-filter: blur(28px) saturate(200%); -webkit-backdrop-filter: blur(28px) saturate(200%);
-    box-shadow: inset 0 1.5px 0 rgba(255,255,255,0.36), inset 0 -1px 0 rgba(0,0,0,0.24), 0 10px 24px rgba(0,0,0,0.26);
+    box-shadow: 0 6px 18px rgba(0,0,0,0.22);
     transition: transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1), border-color 0.16s ease;
   }}
-  .pin:hover {{ transform: translateY(-3px) scale(1.02); border-color: var(--accent); }}
+  .pin:hover {{ transform: translateY(-2px); border-color: var(--accent); }}
   .pin-icon {{ font-size: 22px; margin-bottom: 6px; }}
   .pin-title {{ font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
   .pin-del {{
@@ -125,17 +135,15 @@ pub fn render_newtab_html(cfg: &KiroConfig) -> String {
   .pin-del:hover {{ background: rgba(255,80,80,0.28); color: #ff6b6b; opacity: 1; }}
   .pin-add {{ border-style: dashed; color: var(--muted); }}
   .modal-bg {{
-    display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.52);
-    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.58);
     align-items: center; justify-content: center; z-index: 20;
   }}
   .modal-bg.open {{ display: flex; }}
   .modal {{
     width: min(410px, 92%);
-    background: linear-gradient(155deg, rgba(38,44,60,0.84) 0%, rgba(20,24,34,0.88) 100%);
-    backdrop-filter: blur(36px) saturate(200%); -webkit-backdrop-filter: blur(36px) saturate(200%);
-    border: 1px solid rgba(255,255,255,0.26); border-radius: 20px; padding: 22px;
-    box-shadow: inset 0 1.5px 0 rgba(255,255,255,0.34), 0 24px 56px rgba(0,0,0,0.56);
+    background: rgba(26,30,42,0.97);
+    border: 1px solid rgba(255,255,255,0.20); border-radius: 20px; padding: 22px;
+    box-shadow: 0 24px 56px rgba(0,0,0,0.56);
   }}
   .modal h3 {{ margin: 0 0 14px 0; font-size: 16px; }}
   .modal label.fld {{ display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }}
@@ -155,22 +163,114 @@ pub fn render_newtab_html(cfg: &KiroConfig) -> String {
   }}
   .btn:hover {{ border-color: var(--accent); }}
   .btn-primary {{ background: var(--accent); color: #111; border-color: var(--accent); font-weight: 600; }}
-  .hint {{ margin-top: 26px; font-size: 12px; color: var(--muted); opacity: 0.85; }}
+  .hint {{ margin-top: 22px; font-size: 11.5px; color: var(--muted); opacity: 0.85; }}
+  .clock-wrap {{
+    text-align: center; margin-bottom: 10px;
+  }}
+  .clock-time {{
+    font-size: 46px; font-weight: 700; letter-spacing: -1.6px; line-height: 1.04;
+    font-variant-numeric: tabular-nums; color: var(--text);
+  }}
+  .clock-date {{
+    margin-top: 4px; font-size: 13px; color: var(--muted); font-weight: 500;
+  }}
+  .widgets {{
+    margin-top: 26px; width: min(640px, 100%);
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px;
+  }}
+  @media (max-width: 720px) {{
+    .widgets {{ grid-template-columns: 1fr; }}
+  }}
+  .widget {{
+    background: rgba(28,32,44,0.86);
+    border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 16px; padding: 14px 15px;
+    display: flex; flex-direction: column; gap: 9px;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.20);
+  }}
+  .widget-head {{
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11.5px; font-weight: 650; letter-spacing: 0.03em; text-transform: uppercase;
+    color: var(--muted);
+  }}
+  .widget-note {{
+    width: 100%; min-height: 76px; resize: none;
+    border-radius: 10px; border: 1px solid rgba(255,255,255,0.10);
+    background: rgba(12,14,20,0.55); color: var(--text);
+    padding: 8px 10px; font-family: inherit; font-size: 12.5px; line-height: 1.45; outline: none;
+  }}
+  .widget-note:focus {{ border-color: var(--accent); }}
+  .timer-display {{
+    font-size: 28px; font-weight: 700; letter-spacing: -0.5px;
+    font-variant-numeric: tabular-nums; color: var(--text); text-align: center; padding: 4px 0;
+  }}
+  .widget-actions {{
+    display: flex; gap: 7px; justify-content: center;
+  }}
+  .w-btn {{
+    flex: 1; padding: 6px 10px; border-radius: 9px;
+    border: 1px solid rgba(255,255,255,0.16);
+    background: rgba(255,255,255,0.06); color: var(--text);
+    font-size: 12px; font-weight: 600; cursor: pointer;
+  }}
+  .w-btn:hover {{ border-color: var(--accent); }}
+  .w-btn-accent {{
+    background: var(--accent); color: #111; border-color: var(--accent);
+  }}
+  .status-line {{
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 12.5px; color: var(--text); padding: 4px 0;
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+  }}
+  .status-line:last-of-type {{ border-bottom: none; }}
+  .status-pill {{
+    font-size: 10.5px; font-weight: 650; padding: 2px 7px; border-radius: 999px;
+    background: rgba(16,185,129,0.18); color: #34d399;
+  }}
+  body[data-preset="light"] .brand h1 {{
+    background: none; -webkit-text-fill-color: #111827; color: #111827;
+  }}
+  body[data-preset="light"] .brand-badge {{
+    background: rgba(0,0,0,0.05); border-color: rgba(0,0,0,0.12); color: #374151;
+  }}
+  body[data-preset="light"] .search-box,
+  body[data-preset="light"] .pin,
+  body[data-preset="light"] .widget,
+  body[data-preset="light"] .gear-btn {{
+    background: #ffffff !important; border-color: rgba(0,0,0,0.10); color: #111827;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.06);
+  }}
+  body[data-preset="light"] .widget-note {{
+    background: #f3f4f6; border-color: rgba(0,0,0,0.10); color: #111827;
+  }}
+  body[data-preset="light"] .w-btn {{
+    background: #f3f4f6; border-color: rgba(0,0,0,0.12); color: #111827;
+  }}
+  body[data-preset="light"] .w-btn-accent {{
+    background: var(--accent); color: #ffffff; border-color: var(--accent);
+  }}
+  body[data-preset="light"] .status-line {{ border-bottom-color: rgba(0,0,0,0.08); }}
+  body[data-preset="light"] .status-pill {{ background: rgba(16,185,129,0.14); color: #047857; }}
   body[data-preset="oled"] {{ background: #000000 !important; }}
   body[data-preset="oled"] .search-box,
   body[data-preset="oled"] .pin,
-  body[data-preset="oled"] .gear-btn {{ background: #000000 !important; border-color: rgba(255,255,255,0.18); box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }}
+  body[data-preset="oled"] .widget,
+  body[data-preset="oled"] .gear-btn {{ background: #09090b !important; border-color: rgba(255,255,255,0.16); box-shadow: none; }}
 </style>
 </head>
 <body data-preset="{preset}">
   <button class="gear-btn" title="Customize Home Page" onclick="openCustomize()">⚙️</button>
 
-  <div class="brand">
+  <div class="clock-wrap">
+    <div class="clock-time" id="clockTime">--:--</div>
+    <div class="clock-date" id="clockDate"></div>
+  </div>
+
+  <div class="brand" style="margin-bottom:18px;">
     <div class="brand-row">
-      {logo}
-      <h1 id="homeHeading">{home_title_html}</h1>
+      <h1 id="homeHeading" style="font-size:26px;">{home_title_html}</h1>
     </div>
-    <div class="brand-badge">Pure Rust · Private · Zero Tracking</div>
+    <div class="brand-badge">Pure Rust · Ad &amp; Tracker Shield · Split Screen · Smart Efficiency</div>
   </div>
   <div class="search-box" id="searchBox">
     <span>🛡️</span>
@@ -178,6 +278,22 @@ pub fn render_newtab_html(cfg: &KiroConfig) -> String {
   </div>
 
   <div class="pins" id="pinsGrid"></div>
+
+  <div class="widgets">
+    <div class="widget">
+      <div class="widget-head"><span>Quick Note</span><span>Auto-saved</span></div>
+      <textarea id="homeQuickNote" class="widget-note" placeholder="Jot down a quick thought, link, or reminder…"></textarea>
+    </div>
+    <div class="widget">
+      <div class="widget-head"><span>Kiro Status</span><span class="status-pill">Shield On</span></div>
+      <div class="status-line"><span>Pinned Sites</span><strong id="statPins">0</strong></div>
+      <div class="status-line"><span>Privacy</span><strong>Tracker Blocking</strong></div>
+      <div class="widget-actions" style="margin-top:auto;">
+        <button class="w-btn" onclick="nav('kiro://history')">History</button>
+      </div>
+    </div>
+  </div>
+
   <div class="hint">Cmd+T New Tab · Cmd+L Address Bar · Drag Tabs to Reorder or Detach</div>
 
   <div class="modal-bg" id="pinModal">
@@ -348,6 +464,76 @@ pub fn render_newtab_html(cfg: &KiroConfig) -> String {
     document.documentElement.style.setProperty('--muted', t.muted_color);
   }};
 
+  function updateClock() {{
+    const now = new Date();
+    const ct = document.getElementById('clockTime');
+    const cd = document.getElementById('clockDate');
+    if (ct) ct.textContent = now.toLocaleTimeString([], {{ hour: '2-digit', minute: '2-digit' }});
+    if (cd) cd.textContent = now.toLocaleDateString([], {{ weekday: 'long', month: 'long', day: 'numeric' }});
+  }}
+  updateClock();
+  setInterval(updateClock, 15000);
+
+  const qn = document.getElementById('homeQuickNote');
+  if (qn) {{
+    try {{ qn.value = localStorage.getItem('kiro_home_quick_note') || ''; }} catch (_) {{}}
+    qn.addEventListener('input', () => {{
+      try {{ localStorage.setItem('kiro_home_quick_note', qn.value); }} catch (_) {{}}
+    }});
+  }}
+
+  let focusSecs = 25 * 60;
+  let focusRunning = false;
+  let focusIv = null;
+  function renderFocusTimer() {{
+    const d = document.getElementById('timerDisplay');
+    const l = document.getElementById('timerLabel');
+    const b = document.getElementById('timerToggleBtn');
+    const m = Math.floor(focusSecs / 60);
+    const s = focusSecs % 60;
+    if (d) d.textContent = String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+    if (l) l.textContent = focusSecs === 0 ? 'Done' : (focusRunning ? 'Running' : 'Ready');
+    if (b) b.textContent = focusRunning ? 'Pause' : 'Start';
+  }}
+  window.toggleFocusTimer = function() {{
+    if (focusRunning) {{
+      clearInterval(focusIv);
+      focusIv = null;
+      focusRunning = false;
+    }} else {{
+      if (focusSecs <= 0) focusSecs = 25 * 60;
+      focusRunning = true;
+      focusIv = setInterval(() => {{
+        if (focusSecs > 0) focusSecs -= 1;
+        else {{
+          clearInterval(focusIv);
+          focusIv = null;
+          focusRunning = false;
+        }}
+        renderFocusTimer();
+      }}, 1000);
+    }}
+    renderFocusTimer();
+  }};
+  window.resetFocusTimer = function() {{
+    clearInterval(focusIv);
+    focusIv = null;
+    focusRunning = false;
+    focusSecs = 25 * 60;
+    renderFocusTimer();
+  }};
+  renderFocusTimer();
+
+  function syncPinStat() {{
+    const sp = document.getElementById('statPins');
+    if (sp) sp.textContent = String(Array.isArray(pinned) ? pinned.length : 0);
+  }}
+  const _origRenderPins = renderPins;
+  renderPins = function() {{
+    _origRenderPins();
+    syncPinStat();
+  }};
+
   renderPins();
 </script>
 </body>
@@ -360,7 +546,6 @@ pub fn render_newtab_html(cfg: &KiroConfig) -> String {
         preset = cfg.theme.preset,
         search_display = search_display,
         pins_display = pins_display,
-        logo = KIRO_LOGO_SVG,
         home_title_html = home_title_html,
         pinned_json = pinned_json,
         home_title_json = home_title_json,

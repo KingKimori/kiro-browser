@@ -105,11 +105,35 @@ fn detect_hardware() -> HardwareInfo {
 fn detect_hardware() -> HardwareInfo {
     let cpu_cores = std::thread::available_parallelism()
         .map(|n| n.get() as u32)
-        .unwrap_or(4);
+        .unwrap_or(4)
+        .max(1);
+    let mut cpu_brand = "Windows PC".to_string();
+    let mut ram_total_gb = 8.0_f32;
+    if let Ok(out) = Command::new("powershell")
+        .args([
+            "-NoProfile",
+            "-Command",
+            "$c=(Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Name); $r=(Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue | Select-Object -ExpandProperty TotalPhysicalMemory); Write-Output ($c + '|' + $r)",
+        ])
+        .output()
+    {
+        let raw = String::from_utf8_lossy(&out.stdout);
+        if let Some((name, mem)) = raw.trim().split_once('|') {
+            let trimmed = name.trim();
+            if !trimmed.is_empty() {
+                cpu_brand = trimmed.to_string();
+            }
+            if let Ok(bytes) = mem.trim().parse::<u64>() {
+                if bytes > 0 {
+                    ram_total_gb = (bytes as f32 / (1024.0 * 1024.0 * 1024.0) * 10.0).round() / 10.0;
+                }
+            }
+        }
+    }
     HardwareInfo {
-        cpu_brand: "Windows PC".to_string(),
+        cpu_brand,
         cpu_cores,
-        ram_total_gb: 8.0,
+        ram_total_gb,
     }
 }
 
@@ -217,7 +241,22 @@ fn sample_ram_and_cpu(cores: u32) -> (u8, u8) {
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn sample_ram_and_cpu(_cores: u32) -> (u8, u8) {
-    (45, 15)
+    if let Ok(out) = Command::new("powershell")
+        .args([
+            "-NoProfile",
+            "-Command",
+            "$os=Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue; $cpu=(Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Measure-Object -Property LoadPercentage -Average).Average; $ram=if($os -and $os.TotalVisibleMemorySize -gt 0){[math]::Round((($os.TotalVisibleMemorySize-$os.FreePhysicalMemory)/$os.TotalVisibleMemorySize)*100)}else{50}; $cpup=if($null -ne $cpu){[math]::Round($cpu)}else{15}; Write-Output ($ram.ToString() + '|' + $cpup.ToString())",
+        ])
+        .output()
+    {
+        let raw = String::from_utf8_lossy(&out.stdout);
+        if let Some((r, c)) = raw.trim().split_once('|') {
+            let ram_pct = r.trim().parse::<f64>().unwrap_or(50.0).round().clamp(1.0, 99.0) as u8;
+            let cpu_pct = c.trim().parse::<f64>().unwrap_or(15.0).round().clamp(1.0, 100.0) as u8;
+            return (ram_pct, cpu_pct);
+        }
+    }
+    (50, 15)
 }
 
 #[cfg(target_os = "macos")]
@@ -255,6 +294,21 @@ fn sample_power() -> (bool, Option<u8>) {
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn sample_power() -> (bool, Option<u8>) {
+    if let Ok(out) = Command::new("powershell")
+        .args([
+            "-NoProfile",
+            "-Command",
+            "$b=Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue | Select-Object -First 1; if($b){ Write-Output ($b.BatteryStatus.ToString() + '|' + $b.EstimatedChargeRemaining.ToString()) }",
+        ])
+        .output()
+    {
+        let raw = String::from_utf8_lossy(&out.stdout);
+        if let Some((st, cap)) = raw.trim().split_once('|') {
+            let on_battery = st.trim() == "1";
+            let pct = cap.trim().parse::<u8>().ok().map(|p| p.min(100));
+            return (on_battery, pct);
+        }
+    }
     (false, None)
 }
 

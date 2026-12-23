@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Kiro Web Browser v1.2 — GitHub Page Preview</title>
+<style>
+  :root {
+    --gh-bg: #0d1117;
+    --gh-canvas: #010409;
+    --gh-surface: #161b22;
+    --gh-border: #30363d;
+    --gh-text: #e6edf3;
+    --gh-muted: #8b949e;
+    --gh-link: #58a6ff;
+    --gh-green: #238636;
+    --gold: #D4AF37;
+    --gold-light: #F2CC66;
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--gh-bg);
+    color: var(--gh-text);
+    font-family: var(--font);
+    font-size: 14px;
+    line-height: 1.55;
+  }
+  .gh-top {
+    background: var(--gh-canvas);
+    border-bottom: 1px solid var(--gh-border);
+    padding: 14px 28px;
+  }
+  .gh-top-inner {
+    max-width: 1120px; margin: 0 auto;
+    display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  }
+  .repo-path {
+    display: flex; align-items: center; gap: 8px; font-size: 18px;
+  }
+  .repo-path span { color: var(--gh-link); }
+  .repo-path strong { color: var(--gh-text); }
+  .pub-badge {
+    font-size: 11px; color: var(--gh-muted);
+    border: 1px solid var(--gh-border); border-radius: 999px;
+    padding: 1px 8px; font-weight: 500;
+  }
+  .preview-tag {
+    font-size: 11.5px; color: var(--gold-light);
+    background: rgba(212,175,55,0.12);
+    border: 1px solid rgba(212,175,55,0.45);
+    padding: 4px 10px; border-radius: 999px; font-weight: 600;
+  }
+  .gh-tabs {
+    background: var(--gh-canvas);
+    border-bottom: 1px solid var(--gh-border);
+    padding: 0 28px;
+  }
+  .gh-tabs-inner {
+    max-width: 1120px; margin: 0 auto; display: flex; gap: 8px;
+  }
+  .gh-tab {
+    padding: 11px 14px; font-size: 13.5px; color: var(--gh-text);
+    background: none; border: none; border-bottom: 2px solid transparent;
+    cursor: pointer; font-family: var(--font); font-weight: 500;
+  }
+  .gh-tab:hover { color: #fff; background: rgba(255,255,255,0.04); }
+  .gh-tab.active { border-bottom-color: #f78166; font-weight: 600; }
+
+  .container { max-width: 1120px; margin: 24px auto 60px; padding: 0 28px; }
+  .view { display: none; }
+  .view.active { display: block; }
+
+  .readme-box, .rel-box {
+    border: 1px solid var(--gh-border);
+    border-radius: 8px;
+    background: var(--gh-bg);
+    overflow: hidden;
+  }
+  .box-hdr {
+    padding: 12px 18px;
+    background: var(--gh-surface);
+    border-bottom: 1px solid var(--gh-border);
+    font-size: 13px; font-weight: 600;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .md { padding: 28px 34px; }
+  .hero { text-align: center; padding-bottom: 22px; border-bottom: 1px solid var(--gh-border); margin-bottom: 24px; }
+  .hero img { width: 96px; height: 96px; border-radius: 22px; margin-bottom: 10px; box-shadow: 0 12px 32px rgba(0,0,0,0.45); }
+  .hero h1 { margin: 0 0 8px; font-size: 32px; color: var(--gold-light); letter-spacing: -0.02em; }
+  .hero p { margin: 0 auto 14px; max-width: 680px; color: var(--gh-muted); font-size: 15px; }
+  .badges { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
+  .badge {
+    font-size: 11.5px; font-weight: 600; padding: 4px 10px; border-radius: 6px;
+    background: var(--gh-surface); border: 1px solid var(--gh-border); color: var(--gh-text);
+  }
+  .badge.gold { border-color: rgba(212,175,55,0.55); color: var(--gold-light); background: rgba(212,175,55,0.1); }
+  .badge.green { border-color: #2ea043; color: #56d364; background: rgba(46,160,67,0.12); }
+
+  h2 {
+    font-size: 20px; padding-bottom: 6px;
+    border-bottom: 1px solid var(--gh-border);
+    margin: 26px 0 14px; color: #fff;
+  }
+  h3 { font-size: 15.5px; margin: 18px 0 8px; color: var(--gold-light); }
+  ul { padding-left: 22px; margin: 8px 0 14px; }
+  li { margin-bottom: 6px; }
+
+  .dl-grid {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 16px 0 10px;
+  }
+  @media (max-width: 820px) { .dl-grid { grid-template-columns: 1fr; } }
+  .dl-card {
+    background: var(--gh-surface); border: 1px solid var(--gh-border);
+    border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .dl-card strong { font-size: 15px; color: var(--gold-light); }
+  .dl-card small { color: var(--gh-muted); font-size: 12px; line-height: 1.45; }
+  .dl-file {
+    margin-top: auto; padding: 8px 10px; border-radius: 6px;
+    background: var(--gh-canvas); border: 1px solid var(--gh-border);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px; color: var(--gh-link); word-break: break-all;
+  }
+
+  table {
+    width: 100%; border-collapse: collapse; margin: 12px 0 18px; font-size: 13px;
+  }
+  th, td {
+    padding: 9px 12px; border: 1px solid var(--gh-border); text-align: left;
+  }
+  th { background: var(--gh-surface); font-weight: 600; }
+  tr:nth-child(even) td { background: rgba(255,255,255,0.02); }
+  code {
+    background: rgba(110,118,129,0.22); padding: 2px 6px; border-radius: 5px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px;
+  }
+
+  /* Assets list on Release tab */
+  .asset-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 11px 16px; border-top: 1px solid var(--gh-border);
+    font-size: 13px;
+  }
+  .asset-row:hover { background: rgba(255,255,255,0.03); }
+  .asset-name { color: var(--gh-link); font-weight: 600; }
+  .asset-meta { color: var(--gh-muted); font-size: 12px; }
+  .latest-pill {
+    font-size: 11px; font-weight: 600; color: #56d364;
+    border: 1px solid #2ea043; border-radius: 999px;
+    padding: 2px 9px; margin-left: 8px;
+  }
+  .rel-title { font-size: 26px; font-weight: 700; margin: 0 0 6px; display: flex; align-items: center; flex-wrap: wrap; }
+  .two-col { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+  @media (max-width: 820px) { .two-col { grid-template-columns: 1fr; } }
+  .mini-card {
+    background: var(--gh-surface); border: 1px solid var(--gh-border);
+    border-radius: 8px; padding: 14px 16px;
+  }
+  .mini-card h3 { margin-top: 0; }
+  .shot-grid {
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; margin: 14px 0 8px;
+  }
+  @media (max-width: 820px) { .shot-grid { grid-template-columns: 1fr; } }
+  .shot-card {
+    background: var(--gh-surface); border: 1px solid var(--gh-border);
+    border-radius: 8px; overflow: hidden; margin: 0;
+  }
+  .shot-card img { width: 100%; display: block; border-bottom: 1px solid var(--gh-border); }
+  .shot-card figcaption {
+    padding: 8px 12px; font-size: 12px; color: var(--gh-muted);
+  }
+  .shot-card.wide { grid-column: 1 / -1; }
+</style>
+</head>
+<body>
+  <div class="gh-top">
+    <div class="gh-top-inner">
+      <div class="repo-path">
+        <span>KingKimori</span> / <strong>kiro-browser</strong>
+        <span class="pub-badge">Public</span>
+      </div>
+      <div class="preview-tag">Local GitHub Preview — Not Yet Published</div>
+    </div>
+  </div>
+  <div class="gh-tabs">
+    <div class="gh-tabs-inner">
+      <button class="gh-tab active" onclick="switchView('readme', this)">📄 README.md</button>
+      <button class="gh-tab" onclick="switchView('release', this)">🏷️ Release v1.2</button>
+    </div>
+  </div>
+
+  <div class="container">
+    <!-- README TAB -->
+    <div class="view active" id="view-readme">
+      <div class="readme-box">
+        <div class="box-hdr">
+          <span>README.md</span>
+          <span style="color:var(--gh-muted);font-weight:400;">Preview matching your repo layout</span>
+        </div>
+        <div class="md">
+          <div class="hero">
+            <img src="../source/assets/kiro-icon.png" alt="Kiro Web Browser" />
+            <h1>Kiro Web Browser</h1>
+            <p>A fast, lightweight desktop web browser built in <strong>pure Rust</strong> — featuring Split Screen, isolated Profiles, pinned Notes &amp; Tasks, an encrypted Password Vault, and Smart Hardware Efficiency.</p>
+            <div class="badges">
+              <span class="badge gold">v1.2</span>
+              <span class="badge green">Pure Rust</span>
+              <span class="badge">macOS Universal (Apple Silicon &amp; Intel)</span>
+              <span class="badge">Windows Universal (x64 &amp; ARM64)</span>
+              <span class="badge">Linux &amp; Steam Deck Universal (x86_64 &amp; ARM64)</span>
+              <span class="badge">MIT License</span>
+            </div>
+          </div>
+
+          <h2>What Is Kiro?</h2>
+          <p><strong>Kiro</strong> is an open-source, privacy-first desktop browser written in pure Rust (<code>tao</code> + <code>wry</code>). Instead of bundling Chromium, Kiro pairs a native Rust shell with your OS's built-in web engine (<strong>WKWebView</strong> on macOS, <strong>WebView2</strong> on Windows, and <strong>WebKitGTK</strong> on Linux). All data stays strictly local inside <code>~/.kiro/</code>, and fresh installs start completely blank with no pre-filled bookmarks or pinned sites.</p>
+
+          <h2>Screenshots</h2>
+          <div class="shot-grid">
+            <figure class="shot-card wide">
+              <img src="../docs/screenshots/start-page.png?v=4" alt="Kiro Start Page" />
+              <figcaption><strong style="color:var(--gh-text);">Start Page</strong> — Clean Kiro Gold homepage with Quick Note, Shield status, and an empty bookmarks bar.</figcaption>
+            </figure>
+            <figure class="shot-card">
+              <img src="../docs/screenshots/split-screen.png?v=4" alt="Kiro Split Screen" />
+              <figcaption><strong style="color:var(--gh-text);">Split Screen</strong> — Animated side-by-side browsing in a single window with a draggable divider.</figcaption>
+            </figure>
+            <figure class="shot-card">
+              <img src="../docs/screenshots/downloads-vpn.png?v=4" alt="Kiro Downloads &amp; VPN Status" />
+              <figcaption><strong style="color:var(--gh-text);">Downloads &amp; VPN Status</strong> — Smart download panel with live Wi-Fi link status, VPN indicator, and quick controls.</figcaption>
+            </figure>
+            <figure class="shot-card">
+              <img src="../docs/screenshots/settings.png?v=4" alt="Kiro Settings" />
+              <figcaption><strong style="color:var(--gh-text);">Settings (v1.2)</strong> — Searchable General, Download Manager, Privacy &amp; Vault, and Web Search settings.</figcaption>
+            </figure>
+            <figure class="shot-card">
+              <img src="../docs/screenshots/custom-theme-bottom.png?v=4" alt="Custom Theme and Bottom Bar" />
+              <figcaption><strong style="color:var(--gh-text);">Custom Theme &amp; Bottom Bar</strong> — Full accent theming paired with Kiro's movable bottom tab bar layout.</figcaption>
+            </figure>
+            <figure class="shot-card wide">
+              <img src="../docs/screenshots/notes-split.png?v=4" alt="Pinned Notes and Split Screen" />
+              <figcaption><strong style="color:var(--gh-text);">Pinned Notes &amp; Split Screen</strong> — Floating, click-through Notes &amp; Tasks panel staying open cleanly over live Split View tabs.</figcaption>
+            </figure>
+          </div>
+
+          <h2>Download — 3 Universal Online Installers</h2>
+          <p><strong>Online-only installers:</strong> An active internet connection is required to run the installers. Every installer automatically detects your CPU architecture and grabs any missing runtime dependencies online so Kiro opens ready to use. Updates never touch your bookmarks, history, or profiles in <code>~/.kiro/</code>.</p>
+          <div class="dl-grid">
+            <div class="dl-card">
+              <strong>macOS (Apple Silicon &amp; Intel)</strong>
+              <small>Styled Kiro Gold <code>.dmg</code> — drag <b>Kiro.app</b> into Applications. Uses built-in <code>WKWebView</code> with zero extra downloads.</small>
+              <div class="dl-file">Kiro-v1.2-macOS.dmg</div>
+            </div>
+            <div class="dl-card">
+              <strong>Windows (x64 &amp; ARM64)</strong>
+              <small>Online Inno Setup wizard — auto-picks x64/ARM64, supports custom folders, and auto-installs WebView2 if missing.</small>
+              <div class="dl-file">Kiro-v1.2-Windows.exe</div>
+            </div>
+            <div class="dl-card">
+              <strong>Linux &amp; Steam Deck</strong>
+              <small>GUI wizard (<code>kdialog</code> / <code>zenity</code>) — auto-detects distro (<code>pacman</code>, <code>apt</code>, <code>dnf</code>, <code>zypper</code>) &amp; CPU and installs WebKitGTK/GTK deps.</small>
+              <div class="dl-file">Kiro-v1.2-Linux.tar.gz</div>
+            </div>
+          </div>
+
+          <h2>Why Pick Kiro?</h2>
+          <ul>
+            <li><strong>Pure Rust, Not Chromium Bloat:</strong> Pairs a native Rust shell with your OS's built-in web engine so browsing stays fast and light on RAM.</li>
+            <li><strong>Serious Everyday Tools Built In:</strong> Animated Split Screen, isolated Profiles, pinned Notes &amp; Tasks, live tab hover previews, and a drag-and-drop toolbar — no extension hunt needed.</li>
+            <li><strong>Privacy &amp; Encryption Without Friction:</strong> Built-in ad &amp; tracker shield (with YouTube ad skipping), Startpage default search, strict HTTPS-Only (plus local network support), and a local <strong>Argon2 + AES-GCM</strong> encrypted Password Vault with Touch ID / Windows Hello unlock.</li>
+            <li><strong>Respects Your Hardware:</strong> Smart Efficiency Mode adapts idle tab sleeping and CSS animations based on CPU, RAM, and battery status across macOS, Windows, and Linux/Steam Deck.</li>
+            <li><strong>Made to Feel Yours:</strong> Customize toolbar order, tab placement, UI scale, animation speed (<code>1x</code> → <code>0x</code>), colors, background image/GIF, and Custom CSS.</li>
+          </ul>
+
+          <h2>Benchmarks &amp; Real-World Tests</h2>
+          <table>
+            <thead>
+              <tr><th>Metric (macOS Apple Silicon)</th><th>Kiro v1.2</th><th>LibreWolf</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><b>Speedometer 3.1 (warm)</b></td><td><strong>41.27 ± 0.32</strong> (~3.4× faster)</td><td>12.1 ± 0.77</td></tr>
+              <tr><td><b>Speedometer 3.1 (first run)</b></td><td><strong>39.7 ± 3.3</strong></td><td>—</td></tr>
+              <tr><td><b>RAM — Fresh Window</b></td><td><strong>361.4 MB</strong> (~11× less)</td><td>4.02 GB</td></tr>
+              <tr><td><b>RAM — During / After Benchmark</b></td><td><strong>315.7–339 MB</strong> (~9× less)</td><td>3.01–3.05 GB</td></tr>
+            </tbody>
+          </table>
+
+          <h2>How Kiro Compares</h2>
+          <table>
+            <thead>
+              <tr><th>Feature</th><th>Kiro v1.2</th><th>Chrome</th><th>Firefox / LibreWolf</th><th>Safari</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><b>App Shell &amp; Engine</b></td><td>Pure Rust + OS WebView</td><td>Chromium</td><td>Gecko</td><td>Native WebKit</td></tr>
+              <tr><td><b>Cross-Platform</b></td><td>macOS, Windows, Linux</td><td>Yes</td><td>Yes</td><td>macOS / iOS only</td></tr>
+              <tr><td><b>Built-In Split Screen</b></td><td>Yes (animated)</td><td>Limited</td><td>Add-on needed</td><td>No</td></tr>
+              <tr><td><b>Isolated Profiles + Notes</b></td><td>Built in (per profile)</td><td>Sync-focused</td><td>Containers</td><td>Profiles</td></tr>
+              <tr><td><b>Encrypted Local Vault</b></td><td>Argon2 + AES-GCM</td><td>Cloud-first</td><td>Sync-focused</td><td>iCloud Keychain</td></tr>
+              <tr><td><b>Smart Efficiency Mode</b></td><td>Auto CPU/RAM/Battery</td><td>Basic</td><td>Partial</td><td>Partial</td></tr>
+              <tr><td><b>Telemetry</b></td><td>None</td><td>Yes</td><td>None (LibreWolf)</td><td>Minimal</td></tr>
+            </tbody>
+          </table>
+
+          <h2>Keyboard Shortcuts</h2>
+          <table>
+            <thead><tr><th>Shortcut</th><th>Action</th></tr></thead>
+            <tbody>
+              <tr><td><code>Cmd/Ctrl + T</code></td><td>New tab</td></tr>
+              <tr><td><code>Cmd/Ctrl + W</code></td><td>Close active tab</td></tr>
+              <tr><td><code>Cmd/Ctrl + R</code></td><td>Reload page</td></tr>
+              <tr><td><code>Cmd/Ctrl + L</code></td><td>Focus address bar</td></tr>
+              <tr><td><code>Cmd/Ctrl + [</code> / <code>]</code></td><td>Back / Forward</td></tr>
+              <tr><td><code>Cmd/Ctrl + P</code></td><td>Print page</td></tr>
+              <tr><td><code>Cmd/Ctrl + = / - / 0</code></td><td>Zoom in / out / reset</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- RELEASE TAB -->
+    <div class="view" id="view-release">
+      <div class="rel-box">
+        <div class="box-hdr">
+          <span>Releases · KingKimori/kiro-browser</span>
+          <span style="color:var(--gh-muted);font-weight:400;">Tag: v1.2</span>
+        </div>
+        <div class="md">
+          <div class="rel-title">
+            Kiro Web Browser v1.2
+            <span class="latest-pill">Latest</span>
+          </div>
+          <p style="color:var(--gh-muted);margin-top:0;">Ready for stable release — unified Kiro Gold installers, faster Privacy Shield, cross-platform efficiency detection, and atomic self-updates.</p>
+
+          <div class="two-col">
+            <div class="mini-card">
+              <h3>New Features (Biggest Update Since v1.1)</h3>
+              <ul>
+                <li><strong>Encrypted Password Vault (Argon2 + AES-GCM):</strong> Local encrypted vault with master password lock/unlock, brute-force lockout, Touch ID / Windows Hello unlock, legacy migration, import/export, and KeePassXC (<code>.kdbx</code>) picker.</li>
+                <li><strong>Live Tab Hover Previews &amp; Animations:</strong> Native macOS <code>WKWebView</code> snapshots refreshing live every 650ms with smooth reveal, slide, and content-swap transitions.</li>
+                <li><strong>Pinned Notes &amp; Tasks (<code>🗒️</code>):</strong> Stays pinned open while switching tabs, opening new tabs, or navigating; permanent mini horizontal list scrollbar with pinned <code>+</code>.</li>
+                <li><strong>Smart Downloads &amp; Animations:</strong> Ask Every Time prompt (with Auto-Allow risk warning), pause/resume/re-download, keep downloading when closed, spinning ring/shake/count badge/completion pulse, and external download manager hookup.</li>
+                <li><strong>Generic VPN Hookup &amp; Live Status:</strong> Hook up any installed VPN app, remember your choice, and update tunnel status live without reloading.</li>
+                <li><strong>Customize Toolbar &amp; Locked <code>≡</code> Menu:</strong> Drag-and-drop toolbar tab (<code>kiro://customize</code>), isolated Profiles with emoji picker, in-tab PDF viewer &amp; Print, and atomic macOS auto-updater (<code>kiro://update</code>).</li>
+                <li><strong>Smart Native Dark Mode:</strong> Automatically adapts bright light-themed pages (like Wikipedia or Apple.com) to a comfortable dark theme while preserving images, video, and canvas colors — skipping <code>kiro://</code> pages and benchmarks.</li>
+                <li><strong>Unified Online Installers:</strong> Styled Kiro Gold macOS DMG, Windows Inno Setup wizard (x64 + ARM64, auto-fetches WebView2), and Linux/Steam Deck GUI wizard (<code>pacman</code>, <code>apt</code>, <code>dnf</code>, <code>zypper</code>).</li>
+              </ul>
+            </div>
+            <div class="mini-card">
+              <h3>Fixed &amp; Hardened (vs. v1.1)</h3>
+              <ul>
+                <li><strong>Menu &amp; Pinned Notes Overlap Fix:</strong> Reloading, navigating, or exiting split screen no longer lets the webpage cover docked Notes or toolbar menus — <code>chrome_webview</code> stays raised during loads and the single-tab webview respects the docked Notes width.</li>
+                <li><strong>Pinned Notes Click-Through &amp; Clipping:</strong> Fixed <code>#overlayBackdrop</code> blocking tabs and <code>chrome_overlay</code> shrinking on tab switches.</li>
+                <li><strong>Download Save Reliability:</strong> Fixed "Complete" without saving, popup-blocking swallowing downloads, and Clear All jumping the popover.</li>
+                <li><strong>Zoom &amp; Start Page Layout:</strong> Added horizontal scrollbars past 100% zoom and fixed Start Page gradient tiling at 50% zoom.</li>
+                <li><strong>Cross-Platform Build &amp; Launch Fixes:</strong> Added macOS <code>#[cfg]</code> guards, WebView2 data inside <code>~/.kiro/</code>, <code>windows_subsystem = "windows"</code>, and Linux <code>WEBKIT_DISABLE_DMABUF_RENDERER=1</code> with crash logging.</li>
+                <li><strong>Faster Privacy Shield &amp; Live Stats:</strong> Precompiled regex blocker, 250ms YouTube observer throttle, live Windows <code>Get-CimInstance</code> hardware stats, and native Linux/Windows network checks.</li>
+                <li><strong>Adjacent Tab Focus on Close:</strong> Closing the active tab now switches to the neighbor right next to it (e.g., closing tab 4 focuses tab 3) instead of jumping back to tab 1.</li>
+                <li><strong>Redesigned Kiro Gold Installers:</strong> Replaced the old bare installers with styled dark-and-gold macOS DMG, Windows Inno Setup wizard, and Linux/Steam Deck GUI wizard that auto-install missing dependencies and match the preview simulator.</li>
+                <li><strong>Crisp UI, Benchmark &amp; Security Hardening:</strong> Antialiased text/emoji rendering, dark cold-launch background, Speedometer 3.1 bypass, strict IPC allowlist, filename/URL sanitization, and PowerShell escaping.</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="callout" style="margin-top:18px;padding:13px 16px;border-radius:8px;border:1px solid var(--gh-border);background:rgba(212,175,55,0.08);font-size:13.5px;line-height:1.55;">
+            <strong style="color:var(--gh-text);">A quick honest note:</strong> Kiro is still actively evolving, so there may be occasional bugs or rough edges — not everything is perfect yet. Over time, more feedback and updates will keep fixing issues and making it better.
+          </div>
+
+          <h2>Assets (3 Installers)</h2>
+          <div style="border:1px solid var(--gh-border);border-radius:8px;overflow:hidden;">
+            <div class="asset-row">
+              <div><div class="asset-name">Kiro-v1.2-macOS.dmg</div><div class="asset-meta">macOS 12+ · Apple Silicon &amp; Intel Universal · Drag to Applications</div></div>
+              <div class="asset-meta">Built by release.yml</div>
+            </div>
+            <div class="asset-row">
+              <div><div class="asset-name">Kiro-v1.2-Windows.exe</div><div class="asset-meta">Windows 10/11 · x64 &amp; ARM64 · Online installer, auto-fetches WebView2 if missing</div></div>
+              <div class="asset-meta">Built by release.yml</div>
+            </div>
+            <div class="asset-row">
+              <div><div class="asset-name">Kiro-v1.2-Linux.tar.gz</div><div class="asset-meta">Linux &amp; Steam Deck · x86_64 &amp; ARM64 · kdialog / zenity GUI</div></div>
+              <div class="asset-meta">Built by release.yml</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+  function switchView(id, btn) {
+    document.querySelectorAll('.gh-tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('view-' + id).classList.add('active');
+  }
+</script>
+</body>
+</html>

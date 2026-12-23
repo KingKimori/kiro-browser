@@ -1,3 +1,4 @@
+#[allow(dead_code)]
 pub const KIRO_LOGO_SVG: &str = r##"<svg width="30" height="30" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <linearGradient id="kiroDark" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">

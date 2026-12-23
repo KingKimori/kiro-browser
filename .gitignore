@@ -4,6 +4,8 @@ source/target/
 
 # Local app bundle build artifact (rebuilt in CI)
 Kiro.app/Contents/MacOS/kiro
+Kiro Test.app/
+source/Kiro Test.app
 
 # macOS clutter
 .DS_Store
@@ -11,3 +13,7 @@ Kiro.app/Contents/MacOS/kiro
 # Personal browser data (safety net — lives in ~/.kiro)
 .kiro/
 *.kdbx
+*.enc
+vault.json
+*.1pux
+*.opvault

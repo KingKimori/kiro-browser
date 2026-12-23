@@ -1,146 +1,207 @@
 #!/usr/bin/env bash
+# Kiro Web Browser v1.2 — Universal Linux & Steam Deck Installer
+# Matches installers/Installer-Preview.html (auto distro + CPU detection, native folder picker)
 set -euo pipefail
 
-# Kiro Web Browser v1.1.0 — Universal Linux Installer (x86_64 + ARM64)
-# Supports: Arch / CachyOS / Manjaro (pacman), Debian / Ubuntu (apt), Fedora (dnf)
-
-VERSION="1.1.0"
-APP_NAME="Kiro Web Browser"
-INSTALL_DIR="${HOME}/.local/bin"
+VERSION="1.2"
+APP_TITLE="Kiro Web Browser v${VERSION}"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+DEFAULT_DIR="${HOME}/.local/bin"
 DESKTOP_DIR="${HOME}/.local/share/applications"
 ICON_DIR="${HOME}/.local/share/icons/hicolor/256x256/apps"
-REPO="${KIRO_REPO:-KingKimori/kiro-browser}"
 
-echo "========================================"
-echo "  ${APP_NAME} v${VERSION} Installer"
-echo "========================================"
-echo "  • Pure Rust & ultra-lightweight"
-echo "  • Native Split Screen & fluid animations"
-echo "  • KeePassXC / Secret Service / Custom CLI autofill"
-echo "  • Smart CPU / RAM / Battery tab sleeping"
-echo "  • Zero telemetry — local data stays in ~/.kiro"
-echo "========================================"
-echo ""
-
-# 1. Detect distro / package manager
-if command -v pacman >/dev/null 2>&1; then
-  PKG_MGR="pacman"
-  DISTRO="Arch / CachyOS"
-elif command -v apt-get >/dev/null 2>&1; then
-  PKG_MGR="apt"
-  DISTRO="Debian / Ubuntu"
-elif command -v dnf >/dev/null 2>&1; then
-  PKG_MGR="dnf"
-  DISTRO="Fedora"
-else
-  PKG_MGR="unknown"
-  DISTRO="Generic Linux"
-fi
-
-echo "Detected system: ${DISTRO}"
-echo ""
-echo "Where would you like to install ${APP_NAME}?"
-echo "  1) Default — ${INSTALL_DIR}/kiro (recommended internal SSD location)"
-echo "  2) Custom  — choose your own folder or drive"
-echo ""
-
-# 2. Default vs Custom install location
-read -r -p "Choose [1/2] (Enter for Default): " INSTALL_CHOICE || true
-if [ "${INSTALL_CHOICE:-1}" = "2" ]; then
-  read -r -p "Enter custom install directory: " CUSTOM_DIR || true
-  if [ -n "${CUSTOM_DIR:-}" ]; then
-    INSTALL_DIR="${CUSTOM_DIR/#\~/$HOME}"
+# Detect GUI dialog helper (follows native desktop theme: KDE Breeze, Yaru, Adwaita, etc.)
+UI_MODE="cli"
+if [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
+  if command -v kdialog >/dev/null 2>&1; then
+    UI_MODE="kdialog"
+  elif command -v zenity >/dev/null 2>&1; then
+    UI_MODE="zenity"
   fi
 fi
-echo "Installing to: ${INSTALL_DIR}/kiro"
-echo ""
 
-# 3. Install required WebKitGTK 4.1 runtime dependencies
-echo "Installing required WebKitGTK runtime dependencies..."
-case "${PKG_MGR}" in
-  pacman)
-    sudo pacman -S --needed --noconfirm webkit2gtk-4.1 gtk3 libayatana-appindicator librsvg
-    ;;
-  apt)
-    sudo apt-get update
-    sudo apt-get install -y libwebkit2gtk-4.1-0 libgtk-3-0 libayatana-appindicator3-1 librsvg2-2 curl tar
-    ;;
-  dnf)
-    sudo dnf install -y webkit2gtk4.1 gtk3 libayatana-appindicator-gtk3 librsvg2 curl tar
-    ;;
-  *)
-    echo "Warning: Could not auto-detect pacman, apt, or dnf."
-    echo "Make sure WebKitGTK 4.1 and GTK 3 are installed manually."
-    ;;
-esac
-
-# 4. Detect CPU architecture & install matching Kiro binary and icon
-ARCH="$(uname -m)"
-case "${ARCH}" in
-  aarch64|arm64)
-    BIN_NAME="kiro-linux-arm64"
-    ARCH_LABEL="ARM64 (aarch64)"
-    ;;
+# Detect CPU architecture
+RAW_ARCH="$(uname -m)"
+case "$RAW_ARCH" in
   x86_64|amd64)
     BIN_NAME="kiro-linux-x64"
-    ARCH_LABEL="x86_64 (64-bit)"
+    ARCH_LABEL="x86_64"
+    ;;
+  aarch64|arm64)
+    BIN_NAME="kiro-linux-arm64"
+    ARCH_LABEL="aarch64"
     ;;
   *)
-    echo "Unsupported CPU architecture: ${ARCH} (Kiro supports x86_64 and ARM64)."
+    echo "Unsupported CPU architecture: $RAW_ARCH" >&2
     exit 1
     ;;
 esac
-echo "Detected CPU architecture: ${ARCH_LABEL}"
 
-mkdir -p "${INSTALL_DIR}" "${DESKTOP_DIR}" "${ICON_DIR}"
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Detect Linux distribution / package manager
+PM="unknown"
+DISTRO_NAME="Linux"
+if [[ -f /etc/os-release ]]; then
+  # shellcheck disable=SC1091
+  source /etc/os-release
+  DISTRO_NAME="${PRETTY_NAME:-${NAME:-Linux}}"
+fi
 
-if [ -f "${SCRIPT_DIR}/${BIN_NAME}" ]; then
-  cp "${SCRIPT_DIR}/${BIN_NAME}" "${INSTALL_DIR}/kiro"
-  if [ -f "${SCRIPT_DIR}/kiro.png" ]; then
-    cp "${SCRIPT_DIR}/kiro.png" "${ICON_DIR}/kiro-browser.png"
+if command -v pacman >/dev/null 2>&1; then
+  PM="pacman"
+elif command -v apt-get >/dev/null 2>&1; then
+  PM="apt"
+elif command -v dnf >/dev/null 2>&1; then
+  PM="dnf"
+elif command -v zypper >/dev/null 2>&1; then
+  PM="zypper"
+fi
+
+# Helper: choose install directory (Default ~/.local/bin vs Custom via File Manager)
+choose_install_dir() {
+  local choice=""
+  if [[ "$UI_MODE" == "kdialog" ]]; then
+    choice="$(kdialog --title "$APP_TITLE Installer" \
+      --radiolist "Detected ${DISTRO_NAME} (${ARCH_LABEL})\n\nWhere would you like to install Kiro Web Browser?\n• Pure Rust Speed · Ad & Tracker Shield · Split Screen · Smart Efficiency" \
+      default "Default — ~/.local/bin (Recommended location)" on \
+      custom "Custom — Choose your own folder, SD card, or external drive" off 2>/dev/null || true)"
+    if [[ -z "$choice" ]]; then exit 0; fi
+    if [[ "$choice" == "custom" ]]; then
+      INSTALL_DIR="$(kdialog --title "Select Install Folder" --getexistingdirectory "$HOME" 2>/dev/null || true)"
+      if [[ -z "$INSTALL_DIR" ]]; then exit 0; fi
+    else
+      INSTALL_DIR="$DEFAULT_DIR"
+    fi
+  elif [[ "$UI_MODE" == "zenity" ]]; then
+    choice="$(zenity --list --radiolist \
+      --title="$APP_TITLE Installer" \
+      --text="Detected ${DISTRO_NAME} (${ARCH_LABEL})\nWhere would you like to install Kiro Web Browser?" \
+      --column="Pick" --column="Mode" --column="Location" \
+      TRUE "default" "~/.local/bin (Recommended location)" \
+      FALSE "custom" "Choose your own folder, SD card, or external drive" \
+      --hide-column=2 --width=540 --height=280 2>/dev/null || true)"
+    if [[ -z "$choice" ]]; then exit 0; fi
+    if [[ "$choice" == "custom" ]]; then
+      INSTALL_DIR="$(zenity --file-selection --directory --title="Select Install Folder" 2>/dev/null || true)"
+      if [[ -z "$INSTALL_DIR" ]]; then exit 0; fi
+    else
+      INSTALL_DIR="$DEFAULT_DIR"
+    fi
+  else
+    echo "========================================"
+    echo "  ${APP_TITLE} Installer"
+    echo "  Detected: ${DISTRO_NAME} (${ARCH_LABEL})"
+    echo "========================================"
+    echo "1) Default — ~/.local/bin (Recommended location)"
+    echo "2) Custom  — Enter a folder, SD card, or external drive path"
+    read -rp "Choose [1/2]: " choice
+    if [[ "$choice" == "2" ]]; then
+      read -rp "Enter custom install path: " INSTALL_DIR
+      INSTALL_DIR="${INSTALL_DIR/#\~/$HOME}"
+    else
+      INSTALL_DIR="$DEFAULT_DIR"
+    fi
   fi
-elif [ -f "${SCRIPT_DIR}/kiro" ]; then
-  cp "${SCRIPT_DIR}/kiro" "${INSTALL_DIR}/kiro"
-  if [ -f "${SCRIPT_DIR}/kiro.png" ]; then
-    cp "${SCRIPT_DIR}/kiro.png" "${ICON_DIR}/kiro-browser.png"
+}
+
+install_dependencies() {
+  echo "[deps] Checking system libraries for ${DISTRO_NAME} (${PM})..."
+  local sudo_cmd=""
+  if [[ "$EUID" -ne 0 ]]; then
+    if command -v pkexec >/dev/null 2>&1 && [[ "$UI_MODE" != "cli" ]]; then
+      sudo_cmd="pkexec"
+    elif command -v sudo >/dev/null 2>&1; then
+      sudo_cmd="sudo"
+    fi
   fi
-else
-  TMP_DIR="$(mktemp -d)"
-  trap 'rm -rf "${TMP_DIR}"' EXIT
-  URL="https://github.com/${REPO}/releases/latest/download/Kiro-Web-Browser-v${VERSION}-Linux.tar.gz"
-  echo "Downloading ${URL} ..."
-  curl -fL "${URL}" -o "${TMP_DIR}/kiro.tar.gz"
-  tar -xzf "${TMP_DIR}/kiro.tar.gz" -C "${TMP_DIR}"
-  cp "${TMP_DIR}/${BIN_NAME}" "${INSTALL_DIR}/kiro"
-  if [ -f "${TMP_DIR}/kiro.png" ]; then
-    cp "${TMP_DIR}/kiro.png" "${ICON_DIR}/kiro-browser.png"
+
+  case "$PM" in
+    pacman)
+      $sudo_cmd pacman -S --needed --noconfirm webkit2gtk-4.1 gtk3 libayatana-appindicator librsvg curl tar ca-certificates || true
+      ;;
+    apt)
+      $sudo_cmd apt-get update && $sudo_cmd apt-get install -y libwebkit2gtk-4.1-0 libgtk-3-0 libayatana-appindicator3-1 librsvg2-2 curl tar ca-certificates || true
+      ;;
+    dnf)
+      $sudo_cmd dnf install -y webkit2gtk4.1 gtk3 libayatana-appindicator-gtk3 librsvg2 curl tar ca-certificates || true
+      ;;
+    zypper)
+      $sudo_cmd zypper --non-interactive install libwebkit2gtk-4_1-0 libgtk-3-0 libayatana-appindicator3-1 librsvg-2-2 curl tar ca-certificates || true
+      ;;
+    *)
+      echo "[deps] Unknown package manager — please ensure webkit2gtk-4.1, gtk3, libayatana-appindicator, and librsvg are installed."
+      ;;
+  esac
+}
+
+choose_install_dir
+install_dependencies
+
+SRC_BIN="${SCRIPT_DIR}/${BIN_NAME}"
+if [[ ! -f "$SRC_BIN" ]]; then
+  if [[ -f "${SCRIPT_DIR}/kiro" ]]; then
+    SRC_BIN="${SCRIPT_DIR}/kiro"
+  else
+    echo "Error: Could not find ${BIN_NAME} next to install.sh." >&2
+    exit 1
   fi
 fi
+
+mkdir -p "$INSTALL_DIR" "$DESKTOP_DIR" "$ICON_DIR"
+
+echo "[copy] Installing ${BIN_NAME} -> ${INSTALL_DIR}/kiro-bin"
+cp -f "$SRC_BIN" "${INSTALL_DIR}/kiro-bin"
+chmod +x "${INSTALL_DIR}/kiro-bin"
+
+# Wrapper launcher handles Wayland / Steam Deck WebKitGTK stability and crash logging
+cat > "${INSTALL_DIR}/kiro" <<EOF
+#!/usr/bin/env bash
+export WEBKIT_DISABLE_DMABUF_RENDERER=1
+mkdir -p "\${HOME}/.kiro"
+exec "${INSTALL_DIR}/kiro-bin" "\$@" 2>>"\${HOME}/.kiro/crash.log"
+EOF
 chmod +x "${INSTALL_DIR}/kiro"
 
-# 5. Create desktop launcher entry with Kiro's exact icon
-cat > "${DESKTOP_DIR}/kiro-browser.desktop" << EOF
+# Icon & desktop menu entry
+if [[ -f "${SCRIPT_DIR}/kiro.png" ]]; then
+  cp -f "${SCRIPT_DIR}/kiro.png" "${ICON_DIR}/kiro.png"
+fi
+
+cat > "${DESKTOP_DIR}/kiro-browser.desktop" <<EOF
 [Desktop Entry]
-Name=Kiro Web Browser
-GenericName=Web Browser
-Comment=Pure Rust, private, ultra-fast desktop browser
-Exec=${INSTALL_DIR}/kiro %U
-Icon=kiro-browser
-Terminal=false
 Type=Application
+Name=Kiro Web Browser
+Comment=Pure Rust Web Browser with Ad & Tracker Shield, Split Screen & Smart Efficiency
+Exec="${INSTALL_DIR}/kiro" %u
+Icon=kiro
+Terminal=false
 Categories=Network;WebBrowser;
 MimeType=text/html;text/xml;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
 StartupWMClass=kiro
 EOF
 
 if command -v update-desktop-database >/dev/null 2>&1; then
-  update-desktop-database "${DESKTOP_DIR}" >/dev/null 2>&1 || true
+  update-desktop-database "$DESKTOP_DIR" >/dev/null 2>&1 || true
 fi
 if command -v gtk-update-icon-cache >/dev/null 2>&1; then
-  gtk-update-icon-cache -f -t "${HOME}/.local/share/icons/hicolor" >/dev/null 2>&1 || true
+  gtk-update-icon-cache -f "${HOME}/.local/share/icons/hicolor" >/dev/null 2>&1 || true
 fi
 
-echo ""
-echo "Kiro Web Browser v${VERSION} installed!"
-echo "Launch it from your application menu or run: ${INSTALL_DIR}/kiro"
+# Verify shared libraries
+if command -v ldd >/dev/null 2>&1; then
+  MISSING="$(ldd "${INSTALL_DIR}/kiro-bin" | grep "not found" || true)"
+  if [[ -n "$MISSING" ]]; then
+    echo "[warn] Missing shared libraries detected:"
+    echo "$MISSING"
+  fi
+fi
+
+SUMMARY="Kiro Web Browser v${VERSION} installed!\n\n• Distro: ${DISTRO_NAME}\n• Binary: ${BIN_NAME}\n• Location: ${INSTALL_DIR}/kiro\n• Bookmarks, history & profiles preserved in ~/.kiro"
+
+if [[ "$UI_MODE" == "kdialog" ]]; then
+  kdialog --title "$APP_TITLE" --msgbox "$SUMMARY" 2>/dev/null || true
+elif [[ "$UI_MODE" == "zenity" ]]; then
+  zenity --info --title="$APP_TITLE" --text="$SUMMARY" --width=420 2>/dev/null || true
+else
+  echo ""
+  echo -e "$SUMMARY"
+fi
