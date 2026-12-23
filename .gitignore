@@ -21,3 +21,4 @@ vault.json
 # Local preview/testing files (keep locally, don't push to GitHub)
 installers/GitHub-Release-Preview.html
 installers/Installer-Preview.html
+installers/windows/setup-gui/assets/
