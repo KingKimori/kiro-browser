@@ -47,15 +47,9 @@ The biggest update in Kiro's history — adding an encrypted built-in password v
 - **Factory Reset Modal & Freeze Fix:** Replaced WKWebView's silent `confirm()` dialog on **Reset Settings to Default** with an in-page confirmation modal, flushed modal removal before IPC, switched chrome reset to live `sync_chrome_ui_bw`, restored active tab focus, and triggered redraw so Kiro never freezes after resetting.
 - **Settings Cleanup:** Removed redundant *Show Private/History Button* checkboxes and the non-functional *HDR & Wide Color* toggle (WKWebView lacks reliable CSS `dynamic-range-limit` support).
 
-### Release Assets (3 Installers — Online-Only, Internet Required)
+### Release Assets
 - **macOS (`Kiro-v1.2-macOS.dmg`):** Styled Kiro Gold Universal DMG (`arm64` + `x86_64`) with pre-flight signature verification. Uses macOS's built-in `WKWebView` so Kiro opens immediately with zero extra downloads.
-- **Windows (`Kiro-v1.2-Windows.exe`):** Small Inno Setup wizard (x64 + ARM64) with native **Browse…** picker that automatically checks for **Microsoft Edge WebView2 Runtime** and fetches/installs the official Evergreen Bootstrapper over the internet if missing.
-- **Linux & Steam Deck (`Kiro-v1.2-Linux.tar.gz`):** Universal `x86_64` + `aarch64` bundle with `kdialog` / `zenity` GUI wizard (plus CLI fallback) supporting **Arch/CachyOS/SteamOS (`pacman`)**, **Debian/Ubuntu (`apt`)**, **Fedora (`dnf`)**, and **openSUSE (`zypper`)** — auto-installs `webkit2gtk-4.1`, `gtk3`, `libayatana-appindicator`, `librsvg`, `curl`, `tar`, and `ca-certificates`, plus runs an `ldd` check.
-
-### Roadmap (Coming Next)
-- **v1.3.0:** Extensions / WebExtension compatibility layer & native Bookmark Sync export/import (HTML/JSON)
-- **v1.4.0:** Vertical Tab Groups, Find-in-Page bar (`⌘F`), and Reader Mode
-- **v1.5.0:** Dedicated Download Manager tab & Hardware Video Decoding controls
-- **v2.0.0:** Optional encrypted P2P/local-folder sync & automated installer code signing
+- **Windows (`Kiro-v1.2-Windows.exe`):** Dark Kiro Gold Rust GUI Setup Wizard (x64 + ARM64) with native **Browse…** picker. Automatically detects CPU architecture, installs the matching binary, and fetches **Microsoft Edge WebView2 Runtime** over the internet if missing.
+- **Linux & Steam Deck (`Kiro-v1.2-x86_64.AppImage` & `Kiro-v1.2-aarch64.AppImage`):** Self-contained double-clickable AppImages — no installer wizard, Python, or `sudo` required. Just mark executable and launch; all browser data stays safe in `~/.kiro`.
 
 > **A quick honest note:** Kiro is still actively evolving, so there may be occasional bugs or rough edges — not everything is perfect yet. With more feedback and updates over time, things will keep getting fixed and improved.
