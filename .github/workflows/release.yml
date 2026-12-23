@@ -164,12 +164,14 @@ jobs:
             [ -f "$lib" ] && cp -Ln "$lib" Kiro.AppDir/usr/lib/ || true
           done
           # Copy WebKitGTK helper processes if present
-          WK_PROC="$(find /usr/lib -maxdepth 4 -name WebKitWebProcess 2>/dev/null | head -n 1 || true)"
+          WK_PROC="$(find /usr/lib -maxdepth 4 -name WebKitNetworkProcess 2>/dev/null | head -n 1 || true)"
           if [ -n "$WK_PROC" ]; then
             WK_DIR="$(dirname "$WK_PROC")"
             mkdir -p Kiro.AppDir/usr/lib/webkit2gtk-4.1
             cp -Ln "$WK_DIR"/WebKit* Kiro.AppDir/usr/lib/webkit2gtk-4.1/ 2>/dev/null || true
+            chmod +x Kiro.AppDir/usr/lib/webkit2gtk-4.1/WebKit* 2>/dev/null || true
             cp -rn "$WK_DIR"/injected-bundle Kiro.AppDir/usr/lib/webkit2gtk-4.1/ 2>/dev/null || true
+            ls -la Kiro.AppDir/usr/lib/webkit2gtk-4.1/
           fi
           cat > Kiro.AppDir/kiro.desktop <<'EOF'
           [Desktop Entry]
@@ -189,6 +191,11 @@ jobs:
           export LD_LIBRARY_PATH="${HERE}/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           if [ -d "${HERE}/usr/lib/webkit2gtk-4.1" ]; then
             export WEBKIT_EXEC_PATH="${HERE}/usr/lib/webkit2gtk-4.1"
+          elif [ -d "/usr/lib/webkit2gtk-4.1" ]; then
+            export WEBKIT_EXEC_PATH="/usr/lib/webkit2gtk-4.1"
+          fi
+          if [ -n "${DISPLAY:-}" ] && [ -z "${GDK_BACKEND:-}" ]; then
+            export GDK_BACKEND=x11
           fi
           export WEBKIT_DISABLE_DMABUF_RENDERER=1
           mkdir -p "${HOME}/.kiro"
@@ -249,12 +256,14 @@ jobs:
             [ -f "$lib" ] && cp -Ln "$lib" Kiro.AppDir/usr/lib/ || true
           done
           # Copy WebKitGTK helper processes if present
-          WK_PROC="$(find /usr/lib -maxdepth 4 -name WebKitWebProcess 2>/dev/null | head -n 1 || true)"
+          WK_PROC="$(find /usr/lib -maxdepth 4 -name WebKitNetworkProcess 2>/dev/null | head -n 1 || true)"
           if [ -n "$WK_PROC" ]; then
             WK_DIR="$(dirname "$WK_PROC")"
             mkdir -p Kiro.AppDir/usr/lib/webkit2gtk-4.1
             cp -Ln "$WK_DIR"/WebKit* Kiro.AppDir/usr/lib/webkit2gtk-4.1/ 2>/dev/null || true
+            chmod +x Kiro.AppDir/usr/lib/webkit2gtk-4.1/WebKit* 2>/dev/null || true
             cp -rn "$WK_DIR"/injected-bundle Kiro.AppDir/usr/lib/webkit2gtk-4.1/ 2>/dev/null || true
+            ls -la Kiro.AppDir/usr/lib/webkit2gtk-4.1/
           fi
           cat > Kiro.AppDir/kiro.desktop <<'EOF'
           [Desktop Entry]
@@ -274,6 +283,11 @@ jobs:
           export LD_LIBRARY_PATH="${HERE}/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           if [ -d "${HERE}/usr/lib/webkit2gtk-4.1" ]; then
             export WEBKIT_EXEC_PATH="${HERE}/usr/lib/webkit2gtk-4.1"
+          elif [ -d "/usr/lib/webkit2gtk-4.1" ]; then
+            export WEBKIT_EXEC_PATH="/usr/lib/webkit2gtk-4.1"
+          fi
+          if [ -n "${DISPLAY:-}" ] && [ -z "${GDK_BACKEND:-}" ]; then
+            export GDK_BACKEND=x11
           fi
           export WEBKIT_DISABLE_DMABUF_RENDERER=1
           mkdir -p "${HOME}/.kiro"
